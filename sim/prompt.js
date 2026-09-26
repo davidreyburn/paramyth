@@ -9,7 +9,7 @@ import { STATION } from '../core/camp.js';
 import { KIND, isContainer, isPortable, bulkOf, verbFor } from '../core/items.js';
 import { stationAt, stairUnder, reachable } from './room.js';
 import { carriedBulk, BULK_BUDGET } from './carry.js';
-import { haulValue } from './record.js';
+import { haulValue, nameFor } from './record.js';
 
 // The toast line. One button, one verb, and the one refusal that matters.
 export function prompt(s) {
@@ -35,6 +35,9 @@ export function prompt(s) {
   if (!c) return null;
   if (isPortable(c.kind) && carriedBulk(s) + bulkOf(c.kind) > BULK_BUDGET)
     return { text: `Too heavy — drop something first`, refuse: true, target: c };
-  if (isContainer(c.kind) && c.open) return { text: `Search ${KIND[c.kind].label}`, target: c };
-  return { text: verbFor(c.kind), target: c };
+  // The verb names the thing — "Pick up Aurelion arming sword", not "Pick up
+  // sword". `verbFor` still exists as the rule that every kind HAS a verb.
+  const nm = nameFor(s, c.kind, c.key);
+  if (isContainer(c.kind) && c.open) return { text: `Search ${nm}`, target: c };
+  return { text: `${verbFor(c.kind).split(' ').slice(0, isContainer(c.kind) ? 1 : 2).join(' ')} ${nm}`, target: c };
 }

@@ -1,7 +1,8 @@
 # Provenance
 
-*v0.1, 2026-09-22. Chains are **amendable**: the truth is computed and
-immutable, the record is written and contestable.*
+*v0.2, 2026-09-26. Chains are **amendable**: the truth is computed and
+immutable, the record is written and contestable. v0.2 adds the **base layer** —
+mark, origin, wear — in front of the chain.*
 
 ## The three tiers
 
@@ -52,31 +53,138 @@ Chain length scales with depth, because depth is era:
 | Frontier Halls | 8–14 events | Lost Empire, Old Apostles |
 | Fundament and below | long, and strange | **Not people** |
 
-## Marks: how a chain becomes legible
+## The base layer: mark, origin, wear
 
-A chain is never shown as a list of facts. It is shown as **marks on the
-object**, each mark evidence for one event. This is the mechanism for three
-things at once: the perception gating, the item art, and the deduction.
+*Settled with DJ, 2026-09-26. Built in 0.9.0.*
 
-| Mark | Evidence of | Read with |
-|---|---|---|
-| Maker's mark, foundry stamp | `made` | Insight |
-| Inscription | `consecrated`, `gave`, `interred` | Lore + the right script |
-| Wear pattern, grip polish | `carried`, long `owned` | Insight |
-| Staining, patina | `bled-on`, `killed-with` | Insight + Lore |
-| Grave-dirt, mineral accretion | `interred`, and for how long | Insight |
-| Repair, re-hafting, mismatched fittings | `repaired` — and a second owner | Insight or craft |
-| Heraldry, livery | `owned` by a house | Lore |
-| Filed-off mark, scoured panel | `defaced` — someone hid something | Insight, high |
+A chain is never shown as a list of facts. In front of it sit **three things
+about an object that could plausibly be known** without a scholar, each
+independently readable, each read by a different stat:
 
-**Provenance renders.** The item sprite is composed from its marks, so a player
-reads age, abuse, and sometimes ownership off the silhouette before identifying
-anything. Composition is part-based — a base form plus mark overlays — which
-keeps thousands of distinct items inside a small atlas.
+| Axis | Is | Reader | Count |
+|---|---|---|---|
+| **Mark** | one of eight house sigils, or none | **Insight** | 8 |
+| **Origin** | which society made it | **Lore** | 8 |
+| **Wear** | what its history did to it, physically | **Swift** | 6 |
 
-The last row is the important one. A filed-off maker's mark is *itself* a mark.
-Effacement is visible as effacement; what it concealed is not. That asymmetry is
-where most of the game's mystery lives.
+Independence is what multiplies: eight sigils × eight societies × a handful of
+wear states is a large, legible space from a tiny vocabulary. And every axis
+derives from the chain — the mark and origin from the maker's house, the wear
+from the acts — so nothing is stored and saves do not change.
+
+### Societies
+
+| Society | Where it belongs | Coarse | Marks? |
+|---|---|---|---|
+| **Scrapper** | surface | *crude* | never — nothing worth marking |
+| **Bandit** | surface. The Red Hand. Never sworn to anyone | *crude* | never |
+| **Free Kingdoms** | surface, recent: the Company, Ashmark | *made* | yes |
+| **Aurelion** | the war dead; Grimhaven | *made* | yes |
+| **Old Empire** | the imperial strata | *made* | yes |
+| **Outer Lands** | rare at any depth — trade goods travel | *made* | yes |
+| **Depths** | the Fundament and below | *alien* | one sigil, which is not quite a mark |
+| **Unrecorded** | commoner the deeper you go | *alien* | never — alien makes with no concept of an artisan's mark |
+
+**Origin is where it was made, not where you found it.** A bandit hold is full
+of goods made elsewhere; "Bandit" as an origin means *crudely made by bandits*.
+The Aurelion sword in their camp is Aurelion-made and stolen, and the chain
+records the theft. That is what keeps a bandit hold worth robbing.
+
+**Unrecorded is told apart by what it is, not by a stamp.** A seamless vessel
+bears no sigil and needs none; it cannot be mistaken for a scrapper's cookpot.
+Unrecorded rising with depth is the base layer's own version of *below, the
+names stop working*.
+
+### Marks
+
+A sigil belongs to a **house**, and recurs across everything that house made.
+That recurrence is the point: a name in a text line does not recur legibly, a
+shape does. Three urns bearing `Þ` is a pattern a player notices unprompted —
+and it is the first time the actor-graph inversion has had a *picture*.
+
+A sigil is a **premium** mark. Even in a marking society most things bear none,
+so a sigil's mere presence is free information: an hour in, a player knows
+*marked means carry it*; then the skill moves up a level to *which* mark; then
+to *whether the mark is genuine*. Three tiers of mastery from one bit.
+
+Eight sigils, eight houses: two Aurelion, two Free Kingdoms, two Old Empire,
+one Outer Lands, one Depths. The glyphs are abstract on purpose — a sigil you
+must learn is more Vance than a picture of dirt — and are drawn from the two
+blocks every monospace font ships, chosen for distinct silhouette at 8px:
+
+`Þ`  `Ω`  `Ξ`  `§`  `Δ`  `Ψ`  `¤`  `Ø`
+
+**The mark has four states**, and the fourth is where the mystery lives:
+
+```
+[Þ]   read
+[?]   there is a sigil and you cannot read it
+[—]   there WAS a sigil and someone filed it off
+      (nothing)   genuinely unmarked
+```
+
+`[?]` strictly means *your* eyes failed; it never means the world has no
+answer. `[—]` is effacement: visible as effacement, silent about what it
+concealed. It costs nothing now, and it is the square forgery will land on.
+
+### Wear
+
+The act table survives, demoted to the one job it was always good at. Six
+categories — `polish` · `staining` · `grave-dirt` · `inscribed` · `repair` ·
+`effacement` — each read by Swift at a tier. `inscribed` is deliberately split:
+Swift sees that there is engraving; what it *says* is Lore's, later, and is the
+hook language deciphering needs.
+
+### What a Worker sees
+
+A Worker starts at Insight 1, Swift 1, **Lore 0** — and stats do not yet move.
+So out of the box you see *the sigil and the wear, and cannot say where it is
+from*. That is the fairness rule from `design/core-loop.md` landing exactly:
+enough to judge whether a thing is worth a question, not enough to answer it.
+At Lore 0 origin still resolves to a **coarse class** — crude, made, alien — so
+junk is told from quality and quality from the strange, without anyone being
+told which quality.
+
+```
+Aurelion arming sword · bulk 3 · 21 scrap (est.)
+[?]  made
+worn smooth · stained · [?]
+```
+
+What the appraiser sells is **origin**, which is also the biggest price
+multiplier. The economics and the fiction agree without being forced.
+
+### Worth
+
+Origin sets the band, a sigil multiplies it, wear moves it a little either way.
+This replaces summing thirteen per-act numbers with something a player can
+*estimate*: the price shown is the true one when every axis is read, and
+otherwise an estimate built from what this character can see and nothing else.
+A marked thing therefore prices higher for a Worker before anyone tells them
+why, and the fee buys the one number that moves it most.
+
+### The deeper record
+
+None of this replaces the chain. **Mark, origin and wear are the layer that
+could plausibly be known; who exactly, and what they did, and where, is the
+deeper record underneath.** `possessionsOf`, leads and the appraiser's full
+reading all survive intact — this is their legible front door. Sigil narrows to
+a house, society and stratum narrow further, and the *name* is what you pay for.
+
+Once a player has learned the eight sigils, Insight alone tells them the
+society. That is chosen, not accidental: the character needs Lore to *name the
+house*, and the player learning the mapping themselves is real mastery rather
+than a stat purchase. It also sets forgery up: a player who has learned to trust
+sigils is a player who can be sold one.
+
+### Names
+
+Every portable thing has a name, and a name is **society × kind**, chosen once
+per address: *Aurelion arming sword*, *notched hanger*, *Vault canopic jar*,
+*ring of black glass*. Written, not generated — the texture is the point. Only
+the (society, kind) pairs that can occur are filled; a pair with no pool keeps
+the kind's plain label, which is how a chest stays a chest without a hole
+showing. Phase 2 lets a society *constrain* which kinds it produces at all.
 
 ## The record: amendments
 
@@ -175,8 +283,9 @@ whose possessions are all reachable without leaving the region.*
 
 | | Low | Mid | High |
 |---|---|---|---|
-| **Insight** | Condition, rough age | Marks located and named | Seams; concealed and filed-off marks |
-| **Lore** | — | Inscriptions in known scripts; houses | Era contradictions; unattested claims |
+| **Insight** | A sigil is present: `[?]` | The common sigils, by shape | The rare ones; a filed-off sigil seen *as* filed off |
+| **Lore** | The coarse class: crude / made / alien | Free Kingdoms, Aurelion by name | Old Empire, Outer Lands; then Depths against Unrecorded |
+| **Swift** | The common wear: polish, staining, grave-dirt, engraving | Repair, effacement | *(the hands feel a forged stamp sitting proud — later)* |
 | **Charm** | — | What a buyer will believe | What the *dead* remember of it |
 
 Charm's high tier is the strange one and it should stay strange: carrying a

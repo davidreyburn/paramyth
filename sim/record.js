@@ -8,9 +8,11 @@
 // the RECORD say, to me?
 
 import { ERAS, eraFor, absDepth } from '../core/gen.js';
-import { chainOf, marksOf, readMarks, worthMultiplier, describe,
-         leadOf, placeLabel, possessionsOf, occupantOf } from '../core/provenance.js';
-import { valueOf } from '../core/items.js';
+import { chainOf, marksOf, readMarks, worthOf, describe,
+         leadOf, placeLabel, possessionsOf, occupantOf,
+         societyOf, markState, wearOf, SOCIETY, SIGILS, WEAR, EFFACED_TIER, SIGIL_WORTH } from '../core/provenance.js';
+import { nameOf } from '../core/names.js';
+import { valueOf, labelOf } from '../core/items.js';
 
 // --- provenance, as the game sees it ---------------------------------------
 // The key IS the address, so a chain is computable from a reference alone.
@@ -23,18 +25,68 @@ export function chainFor(s, key) {
 
 export const marksFor = (s, key) => readMarks(marksOf(chainFor(s, key)), s.stats);
 
-// You can put a price on a thing when its record has been read for you, or when
-// you can read every mark on it yourself. That is what Keen and Lore buy.
-export function assessed(s, key) {
-  if (s.known.includes(key)) return true;
-  const m = marksFor(s, key);
-  return m.length > 0 && m.every((x) => x.legible);
+// What a thing is called. Society × kind, from its own address; a kind with no
+// pool for that society keeps its plain label, which is how a chest stays a
+// chest without a hole showing.
+export const nameFor = (s, kind, key) =>
+  (key !== undefined && nameOf(s.seed, key, kind, societyOf(chainFor(s, key)))) || labelOf(kind);
+
+// --- the base layer, as THIS character reads it ------------------------------
+// Three axes, three readers, four mark states. Nothing stored: `known` is the
+// only input that is not a stat, and it is the appraiser's receipt.
+//
+//   mark    Insight reads the shape.   [Þ] read · [?] unread · [—] effaced · none
+//   origin  Lore names the society.    read, or the coarse class: crude / made / alien
+//   wear    Swift reads the history.   each category read or [?]
+//
+// `full` is what the old `assessed` meant: every axis read, so the price is
+// the real one rather than an estimate from what can be seen.
+export function viewOf(s, key, kind) {
+  const chain = chainFor(s, key);
+  const known = s.known.includes(key);
+  const st = s.stats || {};
+  const society = societyOf(chain), S = SOCIETY[society];
+
+  const mk = markState(chain);
+  let mark;
+  if (mk.state === 'none') mark = { state: 'none' };
+  else if (mk.state === 'effaced')
+    mark = (known || (st.insight || 0) >= EFFACED_TIER) ? { state: 'effaced' } : { state: 'unread' };
+  else
+    mark = (known || (st.insight || 0) >= SIGILS[mk.sigil].tier)
+      ? { state: 'read', sigil: mk.sigil, glyph: SIGILS[mk.sigil].glyph }
+      : { state: 'unread' };
+
+  const originRead = known || (st.lore || 0) >= S.tier;
+  const origin = originRead
+    ? { state: 'read', society, label: S.label }
+    : { state: 'coarse', label: S.coarse };
+
+  const wear = wearOf(chain).map((w) => ({ cat: w.cat, label: w.label, worth: w.worth,
+                                           legible: known || (st.swift || 0) >= w.tier }));
+
+  const full = known || (mark.state !== 'unread' && originRead && wear.every((w) => w.legible));
+  return { name: kind ? nameFor(s, kind, key) : null, mark, origin, wear, full, society, known };
 }
 
-// Base worth until the history is legible; the chain multiplies it after.
+// Every axis read, by stat or by fee. The price shown is then the true one.
+export const assessed = (s, key) => viewOf(s, key).full;
+
+// The price. Full when every axis is read; otherwise an ESTIMATE that counts
+// only what this character can actually see — a sigil they can read, wear they
+// can name — and treats the rest as neutral. So a marked thing prices higher for
+// a Worker before anyone tells them why, and the appraiser's fee buys the one
+// number that moves it most: the origin band.
 export function itemValue(s, ref) {
   const base = valueOf(ref.kind);
-  return assessed(s, ref.key) ? Math.round(base * worthMultiplier(chainFor(s, ref.key))) : base;
+  const v = viewOf(s, ref.key);
+  if (v.full) return Math.round(base * worthOf(chainFor(s, ref.key)));
+  let m = 1;
+  if (v.mark.state === 'read') m *= SIGIL_WORTH;
+  if (v.origin.state === 'read') m *= SOCIETY[v.society].band;
+  let w = 1;
+  for (const x of v.wear) if (x.legible) w += x.worth;
+  return Math.max(1, Math.round(base * m * Math.max(0.3, w)));
 }
 
 export const readOut = (s, key) => describe(chainFor(s, key), s.stats);

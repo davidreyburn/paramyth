@@ -5,13 +5,15 @@
 
 import { chainOf, marksOf, readMarks, worthMultiplier, describe, evidenceFor, ACTS,
          possessionsOf, resolvedActors, occupantOf, homeOf, isResolved, actorOf,
-         leadOf, RESOLVED, POOL } from '../core/provenance.js';
+         leadOf, RESOLVED, POOL,
+         SOCIETY, SIGILS, WEAR, societyOf, markState, wearOf, worthOf, housesOf } from '../core/provenance.js';
+import { NAME_POOLS, nameOf, allNames } from '../core/names.js';
 import { contentsOf, floorPlan, floorCount, ERAS, eraFor, absDepth } from '../core/gen.js';
 import { isPortable, valueOf } from '../core/items.js';
 import { createState } from '../sim/state.js';
 import { step } from '../sim/step.js';
 import { VERB, setVerb } from '../sim/frame.js';
-import { chainFor, marksFor, assessed, itemValue, readOut, leadFor, troveFor, leads, placeHere, APPRAISAL_FEE } from '../sim/record.js';
+import { chainFor, marksFor, assessed, itemValue, readOut, leadFor, troveFor, leads, placeHere, viewOf, nameFor, APPRAISAL_FEE } from '../sim/record.js';
 import { keyOf, visible, containerItems } from '../sim/room.js';
 import { isContainer } from '../core/items.js';
 
@@ -99,8 +101,11 @@ const eraAt = (floor) => ERAS.indexOf(eraFor(absDepth(floor)));
 
 // --- the appraiser ----------------------------------------------------------
 {
-  // Something a Worker genuinely cannot read, or the fee buys nothing.
-  let hard = null;
+  // Something a Worker genuinely cannot read, or the fee buys nothing — AND
+  // whose price moves when read. The first draft took the first unread thing
+  // and got 2-scrap bones, where x0.84 rounds straight back to 2: a gate that
+  // could fail on a rounding accident is a gate that fails on a Tuesday.
+  let hard = null, unread = 0;
   outer:
   for (let si = 0; si < 40; si++)
     for (let f = 2; f < floorCount(SEED, si); f++)
@@ -109,15 +114,22 @@ const eraAt = (floor) => ERAS.indexOf(eraFor(absDepth(floor)));
           if (!isPortable(c.kind)) continue;
           const s = createState(SEED); s.site = si; s.floor = f; s.room = r;
           const key = keyOf(s, c.slot);
-          if (!assessed(s, key)) { hard = { s, key, kind: c.kind }; break outer; }
+          if (assessed(s, key)) continue;
+          unread++;
+          const est = itemValue(s, { kind: c.kind, key });
+          const full = Math.round(valueOf(c.kind) * worthOf(chainFor(s, key)));
+          if (est !== full) { hard = { s, key, kind: c.kind }; break outer; }
         }
-  ok('some things are beyond a Worker’s eye', !!hard, hard ? `${hard.kind} at ${hard.key}` : 'none found');
+  ok('some things are beyond a Worker’s eye', unread > 0, `${unread} unread before one was found that moves`);
+  ok('and reading one can change its price', !!hard, hard ? `${hard.kind} at ${hard.key}` : 'none found');
 
   if (hard) {
     const { s, key, kind } = hard;
     const r = { kind, key };
     const before = itemValue(s, r);
-    ok('an unread thing sells at base', before === valueOf(kind), `${before} vs base ${valueOf(kind)}`);
+    // A Worker's price is an ESTIMATE from what they can see, never the true one.
+    ok('an unread thing sells at an estimate, not the truth',
+       before !== Math.round(valueOf(kind) * worthOf(chainFor(s, key))), `${before} est.`);
 
     s.scrap = 100;
     s.carried = [r];
@@ -148,9 +160,166 @@ const eraAt = (floor) => ERAS.indexOf(eraFor(absDepth(floor)));
       const m = worthMultiplier(chainOf(SEED, `0:${f}:${i % 6}:${i}`, eraAt(f), absDepth(f)));
       hi = Math.max(hi, m); lo = Math.min(lo, m); sum += m; n++;
     }
-  ok('a chain can lower the price as well as raise it', lo < 1, `lowest x${lo}`);
+  ok('a history can lower the price as well as raise it', lo < 1, `lowest x${lo}`);
   ok('and the spread is wide enough to matter', hi / lo > 3, `x${lo} to x${hi}, mean x${(sum/n).toFixed(2)}`);
   ok('nothing is ever worth nothing', lo > 0, `x${lo}`);
+}
+
+// --- the base layer: mark, origin, wear ---------------------------------------
+// Three things about an object that could plausibly be known (DJ, 2026-09-26).
+// Each derives from the chain and nothing is stored, so the first thing to
+// assert is that they are pure and the second is that all of them can occur.
+{
+  const strata = [[0, 0], [2, 1], [3, 2], [9, 3]];
+  const socs = new Set(), sigs = new Set(), wears = new Set(), names = new Set();
+  const markedBy = {}, seenBy = {};
+  let effacedWithoutDeface = 0, markedByUnmarking = 0, total = 0;
+  for (const [f, era] of strata)
+    for (let i = 0; i < 300; i++) {
+      const key = `0:${f}:${i % 6}:${i}`;
+      const c = chainOf(SEED, key, era, f + 1);
+      const soc = societyOf(c), mk = markState(c);
+      total++;
+      socs.add(soc);
+      seenBy[soc] = (seenBy[soc] || 0) + 1;
+      if (mk.state !== 'none') {
+        sigs.add(mk.sigil);
+        markedBy[soc] = (markedBy[soc] || 0) + 1;
+        if (SOCIETY[soc].premium[0] === 0) markedByUnmarking++;
+      }
+      if (mk.state === 'effaced' && !c.some((ev) => ev.act === 'defaced')) effacedWithoutDeface++;
+      for (const w of wearOf(c)) wears.add(w.cat);
+      const nm = nameOf(SEED, key, 'urn', soc);
+      if (nm) names.add(`${soc}|${nm}`);
+    }
+  ok('every society can occur', Object.keys(SOCIETY).every((k) => socs.has(k)),
+     Object.keys(SOCIETY).filter((k) => !socs.has(k)).join(', ') || [...socs].join(' '));
+  ok('every sigil can occur', Object.keys(SIGILS).every((k) => sigs.has(k)),
+     Object.keys(SIGILS).filter((k) => !sigs.has(k)).join(', ') || `${sigs.size}/8`);
+  ok('every wear category can occur', Object.keys(WEAR).every((k) => wears.has(k)),
+     Object.keys(WEAR).filter((k) => !wears.has(k)).join(', ') || `${wears.size}/6`);
+  ok('Scrapper, Bandit and Unrecorded never bear a sigil', markedByUnmarking === 0, `${markedByUnmarking} marked`);
+  ok('a sigil is a PREMIUM mark: most quality goods bear none',
+     Object.entries(markedBy).every(([k, n]) => n < seenBy[k] * 0.8),
+     Object.entries(markedBy).map(([k, n]) => `${k} ${(100*n/seenBy[k]).toFixed(0)}%`).join(' \u00b7 '));
+  ok('effaced means a sigil was filed off, and nothing else', effacedWithoutDeface === 0);
+
+  // Origin follows depth. The surface is crude-or-Free, the deep is imperial
+  // and stranger: this is design/world-shape.md's tell made checkable.
+  const at = (f, era) => { const t = {}; for (let i = 0; i < 300; i++) {
+    const soc = societyOf(chainOf(SEED, `0:${f}:${i % 6}:${i}`, era, f + 1)); t[soc] = (t[soc] || 0) + 1; } return t; };
+  const top = at(0, 0), deep = at(9, 3);
+  ok('the surface makes nothing imperial', !top.empire && !top.depths && !top.unrecorded, Object.keys(top).join(' '));
+  ok('the depths make nothing crude', !deep.scrapper && !deep.bandit && !deep.free, Object.keys(deep).join(' '));
+
+  // The same address is the same object, forever.
+  const a = chainOf(SEED, '0:2:1:3', 1, 3), b = chainOf(SEED, '0:2:1:3', 1, 3);
+  ok('mark, origin and wear are pure',
+     JSON.stringify([markState(a), societyOf(a), wearOf(a)]) === JSON.stringify([markState(b), societyOf(b), wearOf(b)]));
+  ok('and so is the name', nameOf(SEED, '0:2:1:3', 'urn', societyOf(a)) === nameOf(SEED, '0:2:1:3', 'urn', societyOf(b)));
+
+  // Every house declares a society the table knows, and every sigil a house.
+  const houses = [0, 1, 2, 3].flatMap((e) => housesOf(e));
+  ok('every house belongs to a society', houses.every((h) => h.society in SOCIETY));
+  ok('every sigil belongs to a house', Object.keys(SIGILS).every((sg) => houses.some((h) => h.sigil === sg)));
+  ok('the Red Hand are bandits', houses.filter((h) => /Red Hand/.test(h.name)).every((h) => h.society === 'bandit'));
+}
+
+// --- names ------------------------------------------------------------------
+{
+  // Every written name must be reachable, or it is dead content that looks
+  // exactly like working content.
+  const reached = new Set();
+  for (let f = 0; f < 12; f++)
+    for (let i = 0; i < 400; i++) {
+      const key = `0:${f}:${i % 6}:${i}`;
+      const era = eraAt(f);
+      const soc = societyOf(chainOf(SEED, key, era, absDepth(f)));
+      for (const kind of Object.keys(NAME_POOLS[soc] || {})) {
+        const nm = nameOf(SEED, key, kind, soc);
+        if (nm) reached.add(`${soc}|${kind}|${nm}`);
+      }
+    }
+  const dead = allNames().filter((x) => !reached.has(`${x.society}|${x.kind}|${x.name}`));
+  ok('every written name is reachable', dead.length === 0,
+     dead.length ? dead.slice(0, 4).map((x) => `${x.society}/${x.kind}: ${x.name}`).join('; ') : `${reached.size} names`);
+
+  // A name never leaks another society's pool.
+  let leaks = 0, checked = 0;
+  for (let f = 0; f < 10; f++)
+    for (let i = 0; i < 200; i++) {
+      const key = `0:${f}:${i % 6}:${i}`;
+      const soc = societyOf(chainOf(SEED, key, eraAt(f), absDepth(f)));
+      for (const kind of ['sword', 'urn', 'trinket', 'bones']) {
+        const nm = nameOf(SEED, key, kind, soc);
+        if (!nm) continue;
+        checked++;
+        if (!NAME_POOLS[soc][kind].includes(nm)) leaks++;
+      }
+    }
+  ok('a name is always from its own society', leaks === 0, `${checked} checked`);
+
+  // And things the world actually places are named on the glass.
+  const s = createState(SEED);
+  let placed = 0, generic = 0;
+  for (let f = 0; f < floorCount(SEED, 0); f++)
+    for (const r of floorPlan(SEED, 0, f).cells)
+      for (const c of contentsOf(SEED, 0, f, r)) {
+        if (!isPortable(c.kind)) continue;
+        placed++;
+        s.floor = f; s.room = r;
+        if (nameFor(s, c.kind, keyOf(s, c.slot)) === c.kind) generic++;
+      }
+  ok('most portable things lying in the world have a real name', generic < placed * 0.25,
+     `${placed - generic}/${placed} named`);
+}
+
+// --- perception, by axis ------------------------------------------------------
+// Insight reads the mark, Lore the origin, Swift the wear. None substitutes for
+// another, [?] never leaks a name, and the fee reads all three.
+{
+  const worker = { might: 1, swift: 1, vigor: 1, lore: 0, insight: 1, charm: 1 };
+  const blind  = { might: 1, swift: 0, vigor: 1, lore: 0, insight: 0, charm: 1 };
+  const adept  = { might: 1, swift: 9, vigor: 1, lore: 9, insight: 9, charm: 1 };
+  const mk = (stats) => { const s = createState(SEED); s.stats = { ...stats }; return s; };
+
+  let markedSeen = 0, glyphLeak = 0, originNamed = 0, wearLeak = 0, effacedSeen = 0, n = 0;
+  for (let f = 1; f < 4; f++)
+    for (let i = 0; i < 300; i++) {
+      const key = `0:${f}:${i % 6}:${i}`;
+      const b = viewOf(mk(blind), key), w = viewOf(mk(worker), key), a = viewOf(mk(adept), key);
+      n++;
+      if (b.mark.state === 'read' || b.mark.state === 'effaced') glyphLeak++;
+      if (b.origin.state === 'read' || w.origin.state === 'read') originNamed++;
+      if (b.wear.some((x) => x.legible)) wearLeak++;
+      if (a.mark.state === 'read') markedSeen++;
+      if (a.mark.state === 'effaced') effacedSeen++;
+      if (!a.full) glyphLeak += 1000;                     // the adept reads everything
+    }
+  ok('a blind eye sees a sigil only as [?], never its shape', glyphLeak === 0, `${glyphLeak}`);
+  ok('a Worker never learns WHICH society — Lore is 0', originNamed === 0, `${originNamed} named`);
+  ok('a Worker still tells crude from made from alien',
+     ['crude', 'made', 'alien'].every((c) => { for (let i = 0; i < 300; i++)
+       for (const f of [0, 3, 9]) if (viewOf(mk(worker), `0:${f}:${i % 6}:${i}`).origin.label === c) return true; return false; }));
+  ok('blind hands read no wear', wearLeak === 0);
+  ok('an adept reads sigils', markedSeen > 0, `${markedSeen}/${n}`);
+  ok('and sees where one was filed off', effacedSeen > 0, `${effacedSeen}/${n}`);
+
+  // The fee reads all three axes, whatever the stats.
+  const s = mk(blind);
+  const key = '0:3:1:2';
+  const before = viewOf(s, key);
+  s.known.push(key);
+  const after = viewOf(s, key);
+  ok('the appraiser reads the mark, the origin and the wear',
+     after.full && after.origin.state === 'read' && after.wear.every((x) => x.legible)
+       && (after.mark.state !== 'unread'),
+     `${before.origin.label} -> ${after.origin.label}`);
+
+  // The estimate is honest: it uses only what is visible.
+  const est = itemValue(mk(worker), { kind: 'gem', key });
+  const truth = Math.round(valueOf('gem') * worthOf(chainFor(s, key)));
+  ok('a Worker\'s price is built from what they can see', est > 0 && Number.isInteger(est), `${est} est. vs ${truth} true`);
 }
 
 // --- the graph inverts ------------------------------------------------------

@@ -9,7 +9,7 @@ import { tonedSheet, drawsFor, shadeTone, variantFor, glazeFor } from './tileset
 import { visible, containerItems, roomView } from '../sim/room.js';
 import { prompt } from '../sim/prompt.js';
 import { carriedBulk, tier, hitBox, PACK_COLS, PACK_ROWS, CONT_COLS, CONT_ROWS, STASH_COLS, STASH_ROWS, BULK_BUDGET, STASH_SLOTS } from '../sim/carry.js';
-import { itemValue, assessed, readOut, marksFor, leadFor, placeLabel, atPlace, APPRAISAL_FEE } from '../sim/record.js';
+import { itemValue, viewOf, leadFor, placeLabel, atPlace, nameFor, APPRAISAL_FEE } from '../sim/record.js';
 import { campStations } from '../core/camp.js';
 import { FOE } from '../core/foes.js';
 import { blastOf } from '../core/items.js';
@@ -386,16 +386,33 @@ export function createRenderer(canvas, pack = null) {
       ctx.fillText(`${SLOTS[s.cur]} \u2014 empty`, W / 2, y0 - 26);
     }
     if (under && under.kind) {
+      const v = viewOf(s, under.key, under.kind);
       const val = itemValue(s, under);
-      const know = assessed(s, under.key);
-      ctx.fillStyle = P.parchment;
-      ctx.fillText(`${labelOf(under.kind)}  \u00b7  bulk ${bulkOf(under.kind)}  \u00b7  ${val} scrap${know ? '' : ' (base)'}`,
-                   W / 2, y0 - 26);
-      ctx.fillStyle = know ? '#9aa87e' : '#7d7060';
-      ctx.fillText(readOut(s, under.key), W / 2, y0 - 15);
 
-      // The lead. A mark you can read names a person, that person lies
-      // somewhere, and the somewhere is a room you can walk to.
+      // Line 1: what it is, what it weighs, what it is worth — or what you
+      // would GUESS it is worth from what you can see.
+      ctx.fillStyle = P.parchment;
+      ctx.fillText(`${v.name}  \u00b7  bulk ${bulkOf(under.kind)}  \u00b7  ${val} scrap${v.full ? '' : ' (est.)'}`,
+                   W / 2, y0 - 37);
+
+      // Line 2: the mark and the origin. A bracketed slot, so that HOW MANY
+      // sigils and WHETHER you can read them are both free — and [?] means
+      // your eyes failed, never that the world has no answer.
+      const glyph = (id) => (pack && pack.marks && pack.marks[id]) || v.mark.glyph;
+      const slot = v.mark.state === 'read' ? `[${glyph(v.mark.sigil)}]`
+                 : v.mark.state === 'unread' ? '[?]'
+                 : v.mark.state === 'effaced' ? '[\u2014]' : '';
+      ctx.fillStyle = v.origin.state === 'read' ? '#9aa87e' : '#7d7060';
+      ctx.fillText(`${slot}${slot ? '  ' : ''}${v.origin.label}`, W / 2, y0 - 26);
+
+      // Line 3: the wear, each category read or not.
+      ctx.fillStyle = '#7d7060';
+      ctx.fillText(v.wear.length
+        ? v.wear.map((w) => (w.legible ? w.label : '[?]')).join('  \u00b7  ')
+        : 'unworn', W / 2, y0 - 15);
+
+      // Line 4: the lead. A name you can read names a person, that person
+      // lies somewhere, and the somewhere is a room you can walk to.
       const lead = leadFor(s, under.key);
       if (lead) {
         const there = atPlace(s, lead.place);
@@ -425,8 +442,8 @@ export function createRenderer(canvas, pack = null) {
     ctx.fillText('the Company\u2019s, for now', x + PAD + 48, y + 6);
 
     const bulk = carriedBulk(s);
-    const wielding = s.equipped.weapon ? labelOf(s.equipped.weapon.kind) : 'fists';
-    const worn = SLOTS.filter((k) => k !== 'weapon' && s.equipped[k]).map((k) => labelOf(s.equipped[k].kind));
+    const wielding = s.equipped.weapon ? nameFor(s, s.equipped.weapon.kind, s.equipped.weapon.key) : 'fists';
+    const worn = SLOTS.filter((k) => k !== 'weapon' && s.equipped[k]).map((k) => nameFor(s, s.equipped[k].kind, s.equipped[k].key));
     const left = [
       ['might', s.stats.might], ['swift', s.stats.swift], ['vigor', s.stats.vigor],
       ['lore', s.stats.lore], ['insight', s.stats.insight], ['charm', s.stats.charm],
@@ -451,7 +468,7 @@ export function createRenderer(canvas, pack = null) {
     ctx.fillStyle = P.bone; ctx.fillText(worn.length ? worn.join(', ') : 'nothing', x + PAD + 78, y + 120);
 
     ctx.fillStyle = '#4a443c';
-    ctx.fillText('Keen is the eye. Lore is the education. Neither moves yet.', x + PAD, y + 140);
+    ctx.fillText('Insight reads the mark, Lore the origin, Swift the wear. None moves yet.', x + PAD, y + 140);
 
     ctx.textAlign = 'center';
     ctx.fillStyle = '#6b6357';

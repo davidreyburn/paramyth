@@ -671,6 +671,65 @@ try {
        ctx.getImageData(0, 96, W, 120).data.join(',') === one);
   }
 
+  // The eight sigils, on THIS device's font. Every one must render as
+  // something other than the font's tofu box, and no two may render the same —
+  // a glyph the font lacks is a mark the player cannot learn, and it fails
+  // silently on the one screen nobody tests on. This gate is the reason to run
+  // the page on the Retroid and not only on the desktop.
+  {
+    const { SIGILS } = await import('../core/provenance.js');
+    const sc = document.createElement('canvas'); sc.width = 24; sc.height = 24;
+    const sx = sc.getContext('2d');
+    const bitmap = (ch) => { sx.clearRect(0, 0, 24, 24); sx.font = '8px ui-monospace, monospace';
+      sx.textBaseline = 'top'; sx.fillStyle = '#fff'; sx.fillText(ch, 2, 2);
+      const d = sx.getImageData(0, 0, 24, 24).data; let o = '';
+      for (let i = 3; i < d.length; i += 4) o += d[i] > 40 ? '1' : '0'; return o; };
+    const tofu = bitmap('\uE000'), blank = bitmap(' ');
+    const glyphs = Object.keys(SIGILS).map((id) => [id, (pack && pack.marks && pack.marks[id]) || SIGILS[id].glyph]);
+    const seen = new Map(); let missing = [], dupes = [];
+    for (const [id, ch] of glyphs) {
+      const b = bitmap(ch);
+      if (b === tofu || b === blank) missing.push(`${id} ${ch}`);
+      if (seen.has(b)) dupes.push(`${id}=${seen.get(b)}`); else seen.set(b, id);
+    }
+    ok('every sigil renders in this font', missing.length === 0, missing.join(', ') || glyphs.map((g) => g[1]).join(' '));
+    ok('and no two sigils are the same picture at 8px', dupes.length === 0, dupes.join(', '));
+  }
+
+  // The base layer on the glass: a Worker sees [?], the appraiser's receipt
+  // shows the shape, and the panel is different between the two.
+  {
+    const { viewOf, nameFor } = await import('../sim/record.js');
+    const { keyOf } = await import('../sim/room.js');
+    const { contentsOf: CO, floorPlan: FP3, floorCount: FC3 } = await import('../core/gen.js');
+    const { isPortable: IP } = await import('../core/items.js');
+    let pick = null;
+    outer: for (let f = 1; f < FC3(0x1594, 0); f++) for (const room of FP3(0x1594, 0, f).cells)
+      for (const c of CO(0x1594, 0, f, room)) {
+        if (!IP(c.kind)) continue;
+        const st = createState(0x1594); st.floor = f; st.room = room;
+        const key = keyOf(st, c.slot);
+        if (viewOf(st, key, c.kind).mark.state === 'unread') { pick = { st, key, kind: c.kind }; break outer; }
+      }
+    ok('a marked thing a Worker cannot read', !!pick, pick ? `${pick.kind} at ${pick.key}` : 'none');
+    if (pick) {
+      const { st, key, kind } = pick;
+      st.carried = [{ kind, key }]; st.screen = 'pack'; st.side = 1; st.cur = 0;
+      const before = viewOf(st, key, kind);
+      ok('the Worker\'s view is [?] and a coarse origin', before.mark.state === 'unread' && before.origin.state === 'coarse',
+         `${before.mark.state} / ${before.origin.label}`);
+      ok('and the thing has a real name', before.name !== kind, before.name);
+      r.draw(st, [{text:''},{text:''},{text:''},{text:''}]);
+      const shotA = ctx.getImageData(0, 20, W, 60).data.join(',');
+      st.known.push(key);
+      const after = viewOf(st, key, kind);
+      ok('the receipt shows the shape and names the society', after.mark.state === 'read' && after.origin.state === 'read',
+         `[${after.mark.glyph}] ${after.origin.label}`);
+      r.draw(st, [{text:''},{text:''},{text:''},{text:''}]);
+      ok('and the readout on the glass changes', shotA !== ctx.getImageData(0, 20, W, 60).data.join(','));
+    }
+  }
+
   const a=createState(7), b=createState(7), log=[];
   for(let i=0;i<500;i++){ const fr=(i*2654435761)&0x3ff; log.push(fr); step(a,fr); }
   for(const fr of log) step(b,fr);

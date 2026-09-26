@@ -4,6 +4,71 @@
 
 ---
 
+## 2026-09-26 — Society is a lookup, not a dimension
+
+**What.** The base layer — mark, origin, wear — needed each object to have a
+society. The obvious build adds a society roll to the generator. The build that
+shipped adds a `society` field to each *house* and reads it off the maker's
+house, which every chain already has.
+
+**Why.** Three things fall out for free. Depth follows: houses are already
+era-keyed, so the surface makes nothing imperial without a rule saying so. The
+save does not change: nothing new is generated, so nothing new is stored. And
+a trove's things **share a sigil**, because the room's occupant makes half of
+what lies in their grave — the first time `possessionsOf` has had a picture
+rather than a name.
+
+**Evidence.** Zero delta fields, zero schema bump, `test-save` untouched. 300
+chains per stratum: surface is Scrapper/Bandit/Free/Outer, floor 3 is all
+Empire, floor 9 is Depths/Unrecorded, all eight sigils reachable, the three
+unmarking societies at zero.
+
+**Outcome.** One table row per house, and the whole axis exists. The lesson is
+the one this project keeps relearning from the opposite side: before adding a
+dimension, ask what already varies along it.
+
+---
+
+## 2026-09-26 — An estimate that only counts what you can see
+
+**What.** Prices used to be base until every mark was legible, then the truth.
+With Lore stuck at 0 that would have meant every Worker's price was base
+forever, and the marked/unmarked difference — the one thing a Worker CAN see —
+would have been invisible in the number.
+
+**Why.** `design/core-loop.md`'s fairness rule: *every item freely tells you
+whether it is worth a question, even when it will not tell you the answer.*
+So the price is now built from the axes this character can read, treating the
+rest as neutral, and labelled *(est.)*. A marked thing prices up for a Worker
+before anyone explains why; the fee buys origin, which is the band, which is
+the number that moves most.
+
+**Evidence.** The screenshot: *an anointed's bones · 3 scrap (est.)* for a
+Worker, *6 scrap* after the appraiser, with `[?] made` becoming `[Ψ] Old
+Empire`. Gated: a Worker's price is built from what they can see; an unread
+thing sells at an estimate, not the truth.
+
+**Outcome.** The economics and the fiction agree without being forced, and the
+appraiser is a decision again rather than the only way to see any number at all.
+
+---
+
+## 2026-09-26 — `hid` was scouring panels
+
+**What.** The wear category `effacement` was fed by both `defaced` and `hid`.
+On the glass that produced *scoured* on an item whose sigil was plainly intact.
+
+**Why it mattered.** `[—]` is the base layer's best square — visible as
+effacement, silent about what it concealed — and it is only worth anything if
+*scoured* means exactly one thing. A second source of the same word made the
+one tell in the system ambiguous.
+
+**Outcome.** `hid` leaves no wear. The old act table still records concealment
+wax for the lead layer; the base layer says nothing. Caught by looking at the
+screenshot, not by a gate — the wear gates checked reachability, not meaning.
+
+---
+
 ## 2026-09-22 — Two gates that were measuring the wrong pixels
 
 **What.** Making the surface daylit needed two new gates, and the first draft of

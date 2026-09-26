@@ -120,6 +120,20 @@ for (const f of ['tileset-sheet.html']) {
   ok('and excludes the third-party art', /THIRD-PARTY ART/.test(lic) && /schwarnhild/.test(lic));
   ok('NOTICE credits the tileset and links the page', /Playdate Dungeon Tileset/.test(notice) && /schwarnhild\.itch\.io/.test(notice));
   ok('the tileset is ignored, never committed', /^inbox\/1-bit tileset\/$/m.test(ignore));
+  ok('the hypernet notes are ignored, never committed', /^hypernet-FEATURES\.md$/m.test(ignore));
+
+  // An ignore rule stops a `git add .`; it does not stop `git add -f`, and it
+  // says nothing about what is ALREADY tracked. So ask git what it is holding.
+  // Both of these must never appear: the art because its licence forbids a
+  // public copy, the notes because they are a working brief, not the game.
+  let tracked = null;
+  try {
+    const { execFileSync } = await import('node:child_process');
+    tracked = execFileSync('git', ['ls-files'], { cwd: new URL('.', root).pathname, encoding: 'utf8' }).split('\n');
+  } catch (e) { tracked = null; }
+  ok('git is available to ask what is tracked', Array.isArray(tracked), tracked ? `${tracked.length} paths` : 'no git');
+  const held = (tracked || []).filter((f) => /^inbox\/1-bit tileset\//.test(f) || /^hypernet-/.test(f));
+  ok('neither the tileset nor the hypernet notes are tracked', tracked !== null && held.length === 0, held.join(', ') || 'clean');
   ok('the title screen carries the credit', /Playdate Dungeon Tileset by schwarnhild/.test(title));
 }
 

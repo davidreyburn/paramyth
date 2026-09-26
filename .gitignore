@@ -15,3 +15,9 @@ inbox/Dungeon Crawl Stone Soup Full/
 # davidreyburn/paramyth-art and is checked out into inbox/ by the workflow;
 # locally, it is just here. See NOTICE.
 inbox/1-bit tileset/
+
+# The reference feature report from the hypernet brief. Removed from the repo
+# on 2026-09-25 and kept out: it is a working note, not a shipped document, and
+# it must never come back with a commit that touches everything (DJ, 2026-09-26).
+hypernet-FEATURES.md
+hypernet-*.md

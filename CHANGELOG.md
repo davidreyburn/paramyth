@@ -9,6 +9,95 @@ entire.** See `plans/roadmap.md`.
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-09-26
+
+*Marks and origins.* Every object now carries three things a Worker could
+plausibly know — a mark, an origin and its wear — and a name. The chain, the
+leads and the inversion are untouched underneath: this is their front door.
+`plans/marks-and-origins.md` is the plan; `design/provenance.md` §"The base
+layer" is the design.
+
+### Added
+
+- **The base layer: mark, origin, wear.** Three independent axes, three readers.
+  **Insight** reads the mark, **Lore** names the origin, **Swift** reads the
+  wear — a craftsman's hands feel a re-hafting before any eye names who did it.
+  All three derive from the chain; nothing is stored, the save does not change.
+- **Eight societies.** Scrapper, Bandit, Free Kingdoms, Aurelion, Old Empire,
+  Outer Lands, Depths, Unrecorded. A society is a *lookup from the maker's
+  house*, so it costs no new generation dimension and follows depth for free:
+  the surface makes nothing imperial, the depths make nothing crude. Origin is
+  where a thing was **made**, not where you found it — a bandit hold is full of
+  goods made elsewhere, which is what keeps it worth robbing. The Red Hand are
+  bandits, and never anything else.
+- **Eight house sigils** — `Þ Ω Ξ § Δ Ψ ¤ Ø` — two Aurelion, two Free Kingdoms,
+  two Old Empire, one Outer Lands, one Depths. A sigil belongs to a house and
+  **recurs** across what that house made, which is the first time the actor
+  graph has had a picture: three urns bearing `Þ` is a pattern a player notices
+  unprompted. It is a **premium** mark — most quality goods bear none, and
+  Scrapper, Bandit and Unrecorded bear none ever — so its mere presence is free
+  information. Glyphs are Latin-1 and Greek, chosen for distinct silhouette at
+  8px, overridable per pack.
+- **The mark has four states.** `[Þ]` read · `[?]` there is one and you cannot
+  read it · `[—]` there *was* one and somebody filed it off · nothing. `[?]`
+  strictly means your eyes failed, never that the world has no answer; `[—]` is
+  visible as effacement and silent about what it concealed, and it is the
+  square forgery will land on.
+- **Origin has a coarse class.** At Lore 0 — which is every character today —
+  origin still resolves to *crude*, *made* or *alien*. A Worker tells junk from
+  quality and quality from the strange without being told which quality. What
+  the appraiser sells is the society, which is also the biggest price
+  multiplier; the economics and the fiction agree.
+- **Unrecorded** is alien make with no concept of an artisan's mark, told apart
+  by what it *is*: a seamless vessel bears no sigil and needs none. Commoner the
+  deeper you go — the base layer's own *below, the names stop working*.
+- **Every portable thing has a name**, society × kind, chosen once per address
+  and never stored: *Aurelion arming sword*, *notched hanger*, *Vault canopic
+  jar*, *ring of black glass*. About seventy-five, written rather than
+  generated; a pair with no pool keeps the kind's plain label. Names reach the
+  toast (*Pick up an anointed's bones*), the panel and the status page.
+- **Worth follows the axes.** Origin sets the band, a sigil multiplies it, wear
+  moves it a little. The price shown is the truth when every axis is read and
+  otherwise an **estimate** from what this character can see — so a marked thing
+  prices higher for a Worker before anyone tells them why. Replaces summing
+  thirteen per-act numbers, which was accurate and illegible.
+- **The readout is four lines**: name · bulk · price *(est.)*; mark and origin;
+  wear; the lead.
+- `core/names.js` (L1): the name pools. `viewOf(s, key)` in `sim/record.js`:
+  the three axes as this character reads them.
+
+### Changed
+
+- Six **wear** categories replace thirteen mark strings: polish, staining,
+  grave-dirt, inscribed, repair, effacement. `hid` leaves no wear, so *scoured*
+  means one thing. The act table survives, demoted to the job it was good at.
+- `worthMultiplier` is now `worthOf`, kept under its old name for old callers.
+
+### Gates
+
+Sixty-seven provenance gates. New: every society, sigil, wear category and
+written name is reachable; Scrapper, Bandit and Unrecorded never marked; a
+sigil is a premium; effaced only ever from `defaced`; surface makes nothing
+imperial and depths nothing crude; mark, origin, wear and name are pure; every
+house belongs to a society and every sigil to a house; the Red Hand are
+bandits; a blind eye sees only `[?]`; a Worker never learns *which* society but
+still tells crude from made from alien; the fee reads all three axes; a
+Worker's price is built from what they can see. On the page: **every sigil
+renders in this device's font and no two are the same picture at 8px** — the
+reason to run the page on the Retroid, since a glyph the font lacks fails
+silently on the one screen nobody tests on.
+
+### Housekeeping
+
+- **The hypernet notes are ignored and gated**, beside the licensed art. The
+  ignore rule stops a `git add .`; a new server gate asks git what it is
+  actually tracking and fails if either ever appears.
+- The appraiser gate that read *reading it changes the price* took the first
+  unread thing it found and got 2-scrap bones, where ×0.84 rounds straight back
+  to 2. It now searches for a thing whose price *moves*. A gate that can fail on
+  a rounding accident is a gate that fails on a Tuesday.
+
+
 ### Added
 
 - **The dodge roll** (`plans/dodge-roll.md`). B / Space: a roll along the held

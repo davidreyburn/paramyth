@@ -487,6 +487,11 @@
       }
     ]
   },
+  "_marks": "House sigils, keyed by the ids in core/provenance.js SIGILS. The core carries a default glyph for each; a pack may override one here — with a different character, or later with a cell — and the renderer reads this first. A gate checks each renders as something other than the font's tofu box, and that no two render the same.",
+  "marks": {
+    "thorn": "\u00de", "omega": "\u03a9", "xi": "\u039e", "section": "\u00a7",
+    "delta": "\u0394", "psi": "\u03a8", "sun": "\u00a4", "slashed": "\u00d8"
+  },
   "_stations": "Camp stations. PLACEHOLDER art borrowed from decor: there are no NPCs or counters on this sheet.",
   "stations": {
     "quartermaster": {

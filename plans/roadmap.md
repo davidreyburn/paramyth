@@ -18,11 +18,16 @@ Act I is defined in `design/world-shape.md` and gated by the campaign's own
 spoiler discipline: sets follow acts, so the Frontier Halls, the Fundament and
 Vorathum's Domain are later releases, not missing pieces.
 
-## Where it stands — 0.8.0
+## Where it stands — 0.9.0
 
 *Played on the Retroid, 2026-09-25: “it all feels great, combat is good, the dog
 is challenging, the pop is satisfying, knockback is great … a promising
 prototype.” The Field and the on-screen controls want tuning.*
+
+*0.9.0: every object has a mark, an origin, its wear, and a name — three
+things a Worker could plausibly know, in front of the chain. Eight societies,
+eight house sigils that recur, and a price that is an honest estimate of what
+you can see. See `plans/marks-and-origins.md`.*
 
 A Field of open ground above a generated mausoleum, with the Company Camp as
 one room of it and the mouth two rooms away; two foes on one mode machine (a
@@ -58,6 +63,11 @@ landed in 0.3.0. The inversion landed in 0.4.0: actors are decomposable
 addresses, rooms have occupants, `possessionsOf` exists, and a legible mark
 leads to a room that is real and stocked. The guaranteed-solvability constraint
 is built into the generator rather than hoped for, and the `solvable` gate holds.
+
+**0.9.0 put a base layer in front of it** — mark, origin, wear, and names —
+so the inversion finally has a picture: sigils recur. Phases 2 and 3 of
+`plans/marks-and-origins.md` follow: societies constraining what they make,
+Lore tiers when stats move, and effacement as a verb.
 
 **What is left of the design is the middle tier.** There are still no
 *amendments*, so record always equals truth and forgery has nowhere to live.
