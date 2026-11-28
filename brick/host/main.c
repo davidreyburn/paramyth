@@ -14,6 +14,7 @@
 //    so the game can save and leave on its own terms.
 
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -238,23 +239,37 @@ static JSValue h_close(JSContext *ctx, JSValueConst this_val, int argc, JSValueC
 // numbers; the palette has four rows, one per lamp band, so lighting is a
 // choice of row per pixel made while scaling, not a pass of its own.
 
-#define BANDS 4
+// Palette rows, one per way a world pixel can be lit (render/brick.js sets
+// them from core/palette.js): 0 ember core, 1 lantern, 2 guttering edge,
+// 3 beyond the lamp, 4 unlit (daylight: the tile's own colour), 5 dimmed
+// behind a screen.
+#define BANDS 6
+enum { B_CORE, B_LANTERN, B_EDGE, B_BEYOND, B_NONE, B_DIM };
 #define UI_FIRST 192                          // colour numbers from here up are interface: never lit or darkened
 static uint8_t *cv, *bg; static int cw, chh;
 static uint32_t pal[BANDS][256];
-static const int band_level[BANDS] = { 256, 190, 120, 40 };   // /256, by the palette's bands
+static uint32_t base[256];                                   // each colour number's own colour
+static struct { int r, g, b, a, keep; } band_mix[BANDS] = {  // warmth added (a/256), then kept (keep/256)
+  { 0, 0, 0, 0, 256 }, { 0, 0, 0, 0, 256 }, { 0, 0, 0, 0, 256 }, { 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 256 }, { 0, 0, 0, 0, 56 },
+};
 #define SPRITES 1024
 static uint8_t spr[SPRITES][400];
 static uint32_t *prev; static int prev_ok;          // the last frame shown, composed, for diffing
-static uint8_t *prev_cv; static int prev_lamp[5];   // the canvas and lamp that made it
-static int lamp_on, lamp_x, lamp_y, lamp_top, lamp_r2[3];
+static uint8_t *prev_cv;                            // the canvas that made it
+// The lamp, as the browser computes it: on a grid of LQ x LQ blocks, so its
+// edges step in blocks (LIGHT_DOWNSCALE), one band per block.
+#define LQ 4
+static uint8_t *lgrid, *lprev; static int lgw, lgh, lamp_top, lamp_mode;
 
 static JSValue h_canvas(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
   int32_t w, h;
   if (JS_ToInt32(ctx, &w, argv[0]) || JS_ToInt32(ctx, &h, argv[1])) return JS_EXCEPTION;
   free(cv); cv = calloc((size_t)w * h, 1); free(bg); bg = calloc((size_t)w * h, 1); cw = w; chh = h;
   free(prev); prev = calloc((size_t)w * h, 4); free(prev_cv); prev_cv = calloc((size_t)w * h, 1); prev_ok = 0;
-  return cv && bg && prev && prev_cv ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+  lgw = (w + LQ - 1) / LQ; lgh = (h + LQ - 1) / LQ;
+  free(lgrid); lgrid = malloc((size_t)lgw * lgh); free(lprev); lprev = malloc((size_t)lgw * lgh);
+  memset(lgrid, B_NONE, (size_t)lgw * lgh); memset(lprev, B_NONE, (size_t)lgw * lgh);
+  return cv && bg && prev && prev_cv && lgrid && lprev ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
 }
 
 // --- text ---------------------------------------------------------------------------
@@ -343,14 +358,39 @@ static JSValue h_restore(JSContext *ctx, JSValueConst this_val, int argc, JSValu
 }
 
 // palette(index, 0xRRGGBB): sets the colour in every band, darkened per band.
+static void mix_colour(int i) {
+  uint32_t c = base[i];
+  for (int b = 0; b < BANDS; b++) {
+    if (i >= UI_FIRST) { pal[b][i] = c; continue; }          // interface colours ignore the lamp
+    int r = ((c >> 16) & 255) + band_mix[b].r * band_mix[b].a / 256;
+    int g = ((c >> 8) & 255) + band_mix[b].g * band_mix[b].a / 256;
+    int l = (c & 255) + band_mix[b].b * band_mix[b].a / 256;
+    if (r > 255) r = 255; if (g > 255) g = 255; if (l > 255) l = 255;
+    int k = band_mix[b].keep;
+    pal[b][i] = ((uint32_t)(r * k / 256) << 16) | ((uint32_t)(g * k / 256) << 8) | (uint32_t)(l * k / 256);
+  }
+}
+
 static JSValue h_palette(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
   int32_t i; uint32_t c;
   if (JS_ToInt32(ctx, &i, argv[0]) || JS_ToUint32(ctx, &c, argv[1])) return JS_EXCEPTION;
   if (i < 0 || i > 255) return JS_ThrowRangeError(ctx, "palette index");
-  for (int b = 0; b < BANDS; b++) {
-    int k = i >= UI_FIRST ? 256 : band_level[b];        // interface colours ignore the lamp
-    pal[b][i] = ((((c >> 16) & 255) * k >> 8) << 16) | ((((c >> 8) & 255) * k >> 8) << 8) | ((c & 255) * k >> 8);
-  }
+  base[i] = c & 0xffffff;
+  mix_colour(i);
+  return JS_UNDEFINED;
+}
+
+// band(row, 0xRRGGBB warmth, warmth /256, kept /256): how a palette row lights
+// a colour: the browser adds the band's warm colour ('lighter'), then darkens.
+static JSValue h_band(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t b, a, keep; uint32_t w;
+  if (JS_ToInt32(ctx, &b, argv[0]) || JS_ToUint32(ctx, &w, argv[1]) || JS_ToInt32(ctx, &a, argv[2]) ||
+      JS_ToInt32(ctx, &keep, argv[3])) return JS_EXCEPTION;
+  if (b < 0 || b >= BANDS) return JS_ThrowRangeError(ctx, "band");
+  band_mix[b].r = (w >> 16) & 255; band_mix[b].g = (w >> 8) & 255; band_mix[b].b = w & 255;
+  band_mix[b].a = a; band_mix[b].keep = keep;
+  for (int i = 0; i < 256; i++) mix_colour(i);
+  prev_ok = 0;                                                // every lit pixel may have changed
   return JS_UNDEFINED;
 }
 
@@ -430,14 +470,34 @@ static JSValue h_dither(JSContext *ctx, JSValueConst this_val, int argc, JSValue
   return JS_UNDEFINED;
 }
 
-// lamp(on, cx, cy, radius, top): rows above `top` are never lit or darkened.
+// lamp(mode, cx, cy, radius, fx, fy, back, chunk, edge, top)
+//   mode 0: no lamp (daylight), 1: the lamp, 2: everything dimmed (a screen is open).
+//   The rest as render/canvas.js drawLight: an egg aimed along (fx, fy), back
+//   the share of the radius behind you, and the outer band's per-block jitter
+//   seeded by the flicker chunk, `edge` its amplitude. Rows above `top` are never lit.
 static JSValue h_lamp(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-  int32_t on, x, y, r, top;
-  if (JS_ToInt32(ctx, &on, argv[0]) || JS_ToInt32(ctx, &x, argv[1]) || JS_ToInt32(ctx, &y, argv[2]) ||
-      JS_ToInt32(ctx, &r, argv[3]) || JS_ToInt32(ctx, &top, argv[4])) return JS_EXCEPTION;
-  lamp_on = on; lamp_x = x; lamp_y = y; lamp_top = top;
-  const int pct[3] = { 52, 80, 100 };
-  for (int b = 0; b < 3; b++) { int rr = r * pct[b] / 100; lamp_r2[b] = rr * rr; }
+  int32_t mode, chunk, top; double cx, cy, R, fx, fy, back, edge;
+  if (JS_ToInt32(ctx, &mode, argv[0]) || JS_ToFloat64(ctx, &cx, argv[1]) || JS_ToFloat64(ctx, &cy, argv[2]) ||
+      JS_ToFloat64(ctx, &R, argv[3]) || JS_ToFloat64(ctx, &fx, argv[4]) || JS_ToFloat64(ctx, &fy, argv[5]) ||
+      JS_ToFloat64(ctx, &back, argv[6]) || JS_ToInt32(ctx, &chunk, argv[7]) || JS_ToFloat64(ctx, &edge, argv[8]) ||
+      JS_ToInt32(ctx, &top, argv[9])) return JS_EXCEPTION;
+  if (!lgrid) return JS_UNDEFINED;
+  lamp_top = top; lamp_mode = mode;
+  if (mode != 1) { memset(lgrid, mode == 2 ? B_DIM : B_NONE, (size_t)lgw * lgh); return JS_UNDEFINED; }
+  const double lim[3] = { 0.52 * 0.52, 0.80 * 0.80, 1.0 };
+  double qx = cx / LQ, qy = (cy - top) / LQ, Rq = R / LQ, R2 = Rq * Rq;
+  if (R2 < 1) R2 = 1;
+  for (int gy = 0; gy < lgh; gy++)
+    for (int gx = 0; gx < lgw; gx++) {
+      double dx = gx + 0.5 - qx, dy = gy + 0.5 - qy, d2 = dx * dx + dy * dy, d = sqrt(d2);
+      double cosT = d > 1e-6 ? (dx * fx + dy * fy) / d : 1, sh = back + (1 - back) * (1 + cosT) / 2;
+      double t2 = d2 / (R2 * sh * sh);
+      uint32_t r = (uint32_t)(gx * 73856093) ^ (uint32_t)(gy * 19349663) ^ (uint32_t)(chunk * 83492791);
+      r = (uint32_t)((int32_t)(r ^ (r >> 13)) * 1274126177);
+      double e = 1 + ((double)((r >> 16) % 201) / 100 - 1) * edge;
+      int b = t2 <= lim[0] ? B_CORE : t2 <= lim[1] ? B_LANTERN : t2 <= lim[2] * e * e ? B_EDGE : B_BEYOND;
+      lgrid[gy * lgw + gx] = (uint8_t)b;
+    }
   return JS_UNDEFINED;
 }
 
@@ -451,41 +511,19 @@ static long write_scaled(uint8_t *dst, int pitch, int dw, int dh, int x0, int y0
   static uint8_t band[4096];
   long wrote = 0;
   if (!prev_ok) diff = 0;
-  // A row can be skipped outright when its colour numbers are unchanged and
-  // the lamp did not move (or neither the old lamp nor the new reaches it).
-  int lamp_same = lamp_on == prev_lamp[0] && lamp_x == prev_lamp[1] && lamp_y == prev_lamp[2] &&
-                  lamp_r2[2] == prev_lamp[3] && lamp_top == prev_lamp[4];
-  int r_now = 0, r_was = 0;
-  while ((r_now + 1) * (r_now + 1) <= lamp_r2[2]) r_now++;
-  while ((r_was + 1) * (r_was + 1) <= prev_lamp[3]) r_was++;
   for (int y = 0; y < chh; y++) {
     int dy = y0 + y * k;
     if (dy < 0 || dy + k > dh) continue;
     const uint8_t *src = cv + (size_t)y * cw;
     uint8_t *src_was = prev_cv + (size_t)y * cw;
     uint32_t *was = prev + (size_t)y * cw;
-    if (diff && !memcmp(src, src_was, cw)) {
-      int near_now = lamp_on && y >= lamp_top && abs(y - lamp_y) <= r_now;
-      int near_was = prev_lamp[0] && y >= prev_lamp[4] && abs(y - prev_lamp[2]) <= r_was;
-      int same_state = lamp_on == prev_lamp[0] && lamp_top == prev_lamp[4];   // else every row's darkness changed
-      if (lamp_same || (same_state && !near_now && !near_was)) continue;
-    }
-    // The lamp's bands on this row: three rings give at most seven runs, so the
-    // band is set by run, not by a multiply per pixel.
-    memset(band, (lamp_on && y >= lamp_top) ? 3 : 0, cw);
-    if (lamp_on && y >= lamp_top) {
-      int ddy = (y - lamp_y) * (y - lamp_y);
-      for (int b = 2; b >= 0; b--) {
-        int rem = lamp_r2[b] - ddy;
-        if (rem <= 0) continue;
-        int half = 0;
-        while ((half + 1) * (half + 1) < rem) half++;      // d < r2  <=>  dx*dx < rem
-        int lo = lamp_x - half, hi = lamp_x + half;
-        if (lo < 0) lo = 0;
-        if (hi >= cw) hi = cw - 1;
-        if (lo <= hi) memset(band + lo, b, hi - lo + 1);
-      }
-    }
+    int lit = y >= lamp_top;
+    const uint8_t *grow = lit ? lgrid + (size_t)((y - lamp_top) / LQ) * lgw : NULL;
+    const uint8_t *gwas = lit ? lprev + (size_t)((y - lamp_top) / LQ) * lgw : NULL;
+    // Skip a row outright when its colour numbers and its lamp blocks are unchanged.
+    if (diff && !memcmp(src, src_was, cw) && (!lit || !memcmp(grow, gwas, lgw))) continue;
+    if (lit) for (int x = 0; x < cw; x++) band[x] = grow[x / LQ];
+    else memset(band, B_NONE, cw);
     for (int x = 0; x < cw; x++) comp[x] = pal[band[x]][src[x]];
     memcpy(src_was, src, cw);
     int x = 0;
@@ -508,7 +546,7 @@ static long write_scaled(uint8_t *dst, int pitch, int dw, int dh, int x0, int y0
       x = e;
     }
   }
-  prev_lamp[0] = lamp_on; prev_lamp[1] = lamp_x; prev_lamp[2] = lamp_y; prev_lamp[3] = lamp_r2[2]; prev_lamp[4] = lamp_top;
+  memcpy(lprev, lgrid, (size_t)lgw * lgh);
   prev_ok = 1;
   return wrote;
 }
@@ -594,7 +632,8 @@ static const JSCFunctionListEntry host_funcs[] = {
   JS_CFUNC_DEF("blit", 6, h_blit),
   JS_CFUNC_DEF("blitEx", 9, h_blitEx),
   JS_CFUNC_DEF("dither", 6, h_dither),
-  JS_CFUNC_DEF("lamp", 5, h_lamp),
+  JS_CFUNC_DEF("lamp", 10, h_lamp),
+  JS_CFUNC_DEF("band", 4, h_band),
   JS_CFUNC_DEF("show", 4, h_show),
   JS_CFUNC_DEF("fbinfo", 0, h_fbinfo),
 };

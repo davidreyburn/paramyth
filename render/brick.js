@@ -8,13 +8,13 @@
 // once as light/dark/clear and given two colour numbers when it is drawn.
 
 import { roomTiles, floorCount, FIELD_CAMP, COLS, ROWS, TILE, T } from '../core/gen.js';
-import { UNITS, surface, MAX_HP, saying, px, friendly, swingPhase, dodgePhase, dodgeTable, FADE_TICKS, POP_TICKS, REMAINS_FADE } from '../sim/state.js';
+import { UNITS, surface, MAX_HP, saying, px, lampVec, friendly, swingPhase, dodgePhase, dodgeTable, FADE_TICKS, POP_TICKS, REMAINS_FADE } from '../sim/state.js';
 import { FOE } from '../core/foes.js';
 import { blastOf } from '../core/items.js';
 import { liveBlasts, capsHere } from '../sim/blast.js';
 import { steer } from '../sim/space.js';
 import { h } from '../core/addr.js';
-import { TONES, P } from '../core/palette.js';
+import { TONES, P, SURFACE_LIFT, LIGHT_BANDS, LIGHT_BEYOND, FLICKER, LAMP_BACK } from '../core/palette.js';
 import { drawsFor, shadeTone, variantFor, glazeFor } from './tileset.js';
 import { visible, gridOf, containerItems, roomView } from '../sim/room.js';
 import { campStations } from '../core/camp.js';
@@ -42,6 +42,13 @@ const FIRST_CELL = 16;
 // fonts: { label, status, body, title }, each { id, w, h } as host.font() returned.
 export function createBrickRenderer(host, { pack = null, cells = {}, actors = [], fonts = null } = {}) {
   host.canvas(W, H);
+  // The lamp's palette rows, from the browser's own constants: each band adds
+  // its warm colour (the 'lighter' pass) and then darkens (the dark pass).
+  LIGHT_BANDS.forEach((b, i) => host.band(i, (b.warm[0] << 16) | (b.warm[1] << 8) | b.warm[2],
+    Math.round(b.warm[3] * 256), Math.round((1 - b.dark) * 256)));
+  host.band(3, 0, 0, Math.round((1 - LIGHT_BEYOND) * 256));   // beyond the lamp: unlit
+  host.band(4, 0, 0, 256);                                      // daylight: the tile's own colour
+  host.band(5, 0, 0, 56);                                       // behind a screen: the browser's 22%
 
   // Colour numbers, handed out as colours are first used. 0 is black.
   const colours = new Map([['#000000', 0]]);
@@ -297,6 +304,19 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     if (level > 0) host.dither(0, HUD, W, H - HUD, 0, level);
   }
 
+  // The lamp, exactly as render/canvas.js drawLight decides it: an egg aimed
+  // where the simulation has eased it (s.lampDir), s.lamp in radius, breathing
+  // by FLICKER.pulse and crumbling at its edge by FLICKER.edge, both keyed to
+  // the tick. The host lays it on 4x4 blocks and chooses each pixel's row.
+  function lamp(s) {
+    if (s.screen && fonts) return host.lamp(2, 0, 0, 0, 0, 0, 0, 0, 0, HUD);
+    if (surface(s)) return host.lamp(0, 0, 0, 0, 0, 0, 0, 0, 0, HUD);
+    const chunk = (s.tick / (60 / FLICKER.hz)) | 0;
+    const pulse = 1 + ((h(chunk, 0x11) % 201) / 100 - 1) * FLICKER.pulse;
+    const [fx, fy] = lampVec(s.lampDir);
+    host.lamp(1, px(s.x), HUD + px(s.y), px(s.lamp) * pulse, fx, fy, LAMP_BACK, chunk, FLICKER.edge, HUD);
+  }
+
   // The room's tiles are a function of its address and its grid (rubble breaks),
   // so they are drawn once into the canvas, kept by the host, and restored each
   // frame. Re-deriving 204 tiles a frame cost 19 ms of QuickJS on the Brick.
@@ -313,7 +333,9 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     const era = roomTiles(s.seed, s.site, s.floor, s.room).era;
     const tone = TONES[era.name] || TONES.Recent;
     const key = roomKey(s);
-    if (key !== kept) { room(s, tone); host.keep(); kept = key; }
+    // Above ground the room's own pair is lifted toward day, as the browser
+    // does; things keep their colours (core/palette.js, SURFACE_LIFT).
+    if (key !== kept) { room(s, shadeTone(tone, surface(s) ? SURFACE_LIFT : 1)); host.keep(); kept = key; }
     else host.restore();
     auras(s);
     things(s, tone);
@@ -329,7 +351,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     if (hud) hud((x0, y0, w, h, hex) => host.fill(x0, y0, w, h, ui(hex)));
     else if (fonts) band(s, era);
     if (fonts) { toast(s); screen(s, tone); }
-    host.lamp(surface(s) ? 0 : 1, x, HUD + y, 120, HUD);
+    lamp(s);
   }
 
   // --- interface -----------------------------------------------------------------
@@ -338,7 +360,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
   const C = {
     panel: '#0c0b09', rule: '#3d372f', plate: '#191714', plateOn: '#2e2921', edge: '#332d26',
     text: '#e5cba6', bone: '#b1afa8', dim: '#6b6357', faint: '#4a443c', label: '#9d9284',
-    lamp: '#d77000', hp: '#a5004c', hpGone: '#2b1520', warn: '#c2836b', lead: '#b09a63',
+    lamp: '#d77000', hp: '#c2836b', hpGone: '#2a2622', warn: '#c2836b', lead: '#b09a63',
     read: '#9aa87e', unread: '#7d7060',
   };
   const len = (str) => [...String(str)].length;
@@ -358,9 +380,13 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
   // The band above the room: health, the load, and where you are.
   function band(s, era) {
     const f = fonts.status, y = (HUD - f.h) >> 1;
-    for (let k = 0; k < MAX_HP; k++) host.fill(4 + k * 5, 5, 3, 6, ui(k < s.hp ? C.hp : C.hpGone));
+    let x = 4;
+    if (!friendly(s)) {                       // no health where nothing can hurt you
+      for (let k = 0; k < MAX_HP; k++) host.fill(x + k * 5, 5, 3, 6, ui(k < s.hp ? C.hp : C.hpGone));
+      x += MAX_HP * 5 + 6;
+    }
     const bulk = carriedBulk(s), t = tier(bulk);
-    say('status', 4 + MAX_HP * 5 + 6, y, `${bulk}/${BULK_BUDGET} ${t}`, t === 'overloaded' ? C.warn : t === 'laden' ? C.bone : C.dim);
+    say('status', x, y, `${bulk}/${BULK_BUDGET} ${t}`, t === 'overloaded' ? C.warn : t === 'laden' ? C.bone : C.dim);
     const where = s.floor < 0
       ? (s.room === FIELD_CAMP ? 'the camp' : 'the Field')
       : `${era.name} \u00b7 ${s.floor + 1}/${floorCount(s.seed, s.site)}`;
@@ -404,7 +430,8 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
 
   function screen(s, tone) {
     if (!s.screen) return;
-    host.fill(0, HUD, W, H - HUD, ui('#050404'));
+    // The room stays faintly in view behind a screen: draw() puts every world
+    // pixel in the lamp's darkest band (16%), as the browser darks it to 22%.
     if (s.screen === 'status') return statusPage(s);
     const sf = fonts.status, lh = sf.h;
     const isStash = s.screen === 'stash', isAppraiser = s.screen === 'appraiser', isPack = s.screen === 'pack';
@@ -415,11 +442,14 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     const total = two ? contW + 8 + packW : packW;
     const x0 = (W - total) >> 1;
     const ROW = isPack ? 36 : 0;
-    const info = HUD + 3, y0 = info + lh * 4 + 4;
+    const panelH = (two ? Math.max(lRows, PACK_ROWS) : PACK_ROWS) * CELL + PAD * 2 + fonts.label.h;
+    const block = lh * 4 + 6 + ROW + panelH + 3 + fonts.label.h;
+    const info = HUD + Math.max(2, (H - HUD - block) >> 1), y0 = info + lh * 4 + 6;
+    box(4, info - 2, W - 8, lh * 4 + 3, C.panel, null);
 
     if (two) {
       const title = isStash ? `STASH \u00b7 ${cont.length}/${STASH_SLOTS}`
-                  : cont.length ? `CONTAINER \u00b7 ${cont.length} left` : 'CONTAINER \u00b7 empty';
+                  : cont.length ? `INSIDE \u00b7 ${cont.length} left` : 'INSIDE \u00b7 empty';
       panel(x0, y0, lCols, lRows, title, cont, tone, s.side === 0 ? s.cur : -1);
     }
     const px = two ? x0 + contW + 8 : x0, bulk = carriedBulk(s);
@@ -435,7 +465,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     }
     const p = panel(px, y0 + ROW,
       PACK_COLS, PACK_ROWS,
-      isAppraiser ? `APPRAISER \u00b7 you have ${s.scrap} scrap` : `PACK \u00b7 ${bulk}/${BULK_BUDGET} ${tier(bulk).toUpperCase()}`,
+      isAppraiser ? `APPRAISER \u00b7 ${s.scrap} scrap` : `PACK \u00b7 ${bulk}/${BULK_BUDGET} ${tier(bulk).toUpperCase()}`,
       s.carried, tone, s.side === 1 ? s.cur : -1);
 
     const hint = isStash ? 'A move \u00b7 Y move all \u00b7 B close'
@@ -451,11 +481,16 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     if (s.side === 2 && !under) sayMid('status', info, `${SLOTS[s.cur]} \u2014 empty`, C.dim);
     if (under && under.kind) {
       const v = viewOf(s, under.key, under.kind), val = itemValue(s, under);
-      sayMid('status', info, `${v.name} \u00b7 bulk ${bulkOf(under.kind)} \u00b7 ${val} scrap${v.full ? '' : ' (est.)'}`, C.text);
+      sayMid('status', info, v.name, C.text);
       const glyph = (id) => (pack && pack.marks && pack.marks[id]) || v.mark.glyph;
       const slot = v.mark.state === 'read' ? `[${glyph(v.mark.sigil)}]` : v.mark.state === 'unread' ? '[?]'
                  : v.mark.state === 'effaced' ? '[\u2014]' : '';
-      sayMid('status', info + lh, `${slot}${slot ? ' ' : ''}${v.origin.label}`, v.origin.state === 'read' ? C.read : C.unread);
+      const worth = `bulk ${bulkOf(under.kind)} \u00b7 ${val} scrap${v.full ? '' : ' (est.)'}`;
+      const whence = `${slot}${slot ? ' ' : ''}${v.origin.label}`;
+      // Two colours on one line: the weight and price, then where it is from.
+      const f = fonts.status, total = len(worth) + 3 + len(whence), x1 = (W - Math.min(total * f.w, W - 8)) >> 1;
+      const wrote = say('status', x1, info + lh, worth + ' \u00b7 ', C.bone, W - 8);
+      say('status', x1 + wrote, info + lh, whence, v.origin.state === 'read' ? C.read : C.unread, W - 4 - x1 - wrote);
       sayMid('status', info + lh * 2, v.wear.length ? v.wear.map((w) => (w.legible ? w.label : '[?]')).join(' \u00b7 ') : 'unworn', C.unread);
       const lead = leadFor(s, under.key);
       if (lead) {
@@ -487,6 +522,8 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     const yy = top + 6 * lh + 6;
     say('status', x + 8, yy, 'WIELDING', C.dim); say('status', x + 8 + 9 * f.w, yy, wielding, C.bone, w - 16 - 9 * f.w);
     say('status', x + 8, yy + lh, 'WEARING', C.dim); say('status', x + 8 + 9 * f.w, yy + lh, worn.length ? worn.join(', ') : 'nothing', C.bone, w - 16 - 9 * f.w);
+    sayMid('status', yy + lh * 2 + 8, 'Insight reads the mark, Lore the origin,', C.faint);
+    sayMid('status', yy + lh * 3 + 8, 'Swift the wear. None moves yet.', C.faint);
     sayMid('label', H - fonts.label.h - 10, 'Select pack \u00b7 B close', C.dim);
   }
 
@@ -496,20 +533,20 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     host.fill(0, 0, W, H, ui('#050404'));
     sayMid('title', 34, 'PARAMYTH', C.text);
     sayMid('status', 34 + fonts.title.h + 2, 'salvage in the Barrowlands', C.dim);
-    const top = 96, rowH = fonts.body.h + fonts.status.h + 8;
+    const top = 92, rowH = fonts.body.h + fonts.status.h + 12;
     t.slots.forEach((sl, i) => {
       const on = i === t.cur, y = top + i * rowH;
-      box(24, y - 3, W - 48, rowH - 4, on ? C.plateOn : C.panel, on ? C.lamp : C.edge);
+      box(24, y - 4, W - 48, rowH - 4, on ? C.plateOn : C.panel, on ? C.lamp : C.edge);
       const head = sl.bad ? `${i + 1}  an older save` : sl.summary ? `${i + 1}  ${sl.summary.where}` : `${i + 1}  empty \u2014 a new world`;
       say('body', 32, y, head, on ? C.text : C.bone, W - 64);
       const sub = t.confirm === i ? 'press X again to delete it'
                 : sl.summary ? `${sl.summary.scrap} scrap \u00b7 ${sl.summary.deaths} deaths \u00b7 ${sl.summary.moves} rooms \u00b7 v${sl.summary.version}`
-                : sl.bad ? 'from another version: delete it to reuse the slot' : '';
+                : sl.bad ? 'another version \u00b7 X twice to delete' : '';
       say('status', 32, y + fonts.body.h + 1, sub, t.confirm === i ? C.warn : C.dim, W - 64);
     });
     if (t.note) sayMid('status', H - 40, t.note, C.lead);
     sayMid('label', H - fonts.label.h - 6, 'A play \u00b7 X delete \u00b7 hold Start to quit', C.dim);
-    host.lamp(0, 0, 0, 0, 0);
+    host.lamp(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   }
 
   return { draw, title, colours: () => colours.size + uiColours.size, cells: () => cellIds.size };

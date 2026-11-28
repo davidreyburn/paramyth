@@ -83,6 +83,21 @@ its iron tone. It changes the browser's icon too, deliberately: one sheet.
 14. **Select outside a screen does nothing.** The floor map from the port plan
     is not built yet.
 
+## Done (2026-11-28)
+
+- **1** daylight above ground (the room's pair lifted by `SURFACE_LIFT`);
+  **2** the lamp, now the browser's: the egg aimed by `s.lampDir`, its three
+  warm bands from `LIGHT_BANDS`, black beyond, 4×4 blocks, breathing and
+  crumbling by `FLICKER`, all as palette rows chosen by the host per block;
+  **3** no health in the camp, in the browser's colours; **4** labels at 10 px
+  (capitals now whole); **5** the item line split in two, the appraiser's
+  title shortened, the title's rows taller; **6** a screen dims the room behind
+  it (a palette row at 22%) instead of blacking it out; **7** the status line
+  restored. **10** the Worker's cloak is filled (David).
+- Still open: **8** leads (later, David), **9** walk frames, **11** stations as
+  people, **12** moot for now (the browser is not the concern), **13** the dog,
+  **14** the map.
+
 ## Order
 
 1. Tiny and small, all at once: 1, 3, 4, 5, 6, 7.

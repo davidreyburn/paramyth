@@ -6,7 +6,7 @@
 #
 # Sizes are WORLD pixels; the Brick draws them at 3x. Radio's approved sizes,
 # in panel pixels, were 60 title, 42 body, 32 status, 28 labels:
-#   20 -> 60, 14 -> 42, 11 -> 33, 9 -> 27.
+#   20 -> 60, 14 -> 42, 11 -> 33, 10 -> 30. (9 had 7-pixel capitals: A a lump, M a blob.)
 #
 # A .font file, little-endian:
 #   "PMF1", u16 size, u16 cell w, u16 cell h, u16 baseline, u16 count,
@@ -20,7 +20,7 @@ FACES = {
     'regular': '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',
     'bold': '/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf',
 }
-SIZES = {'label': (9, 'regular'), 'status': (11, 'regular'), 'body': (14, 'regular'), 'title': (20, 'bold')}
+SIZES = {'label': (10, 'regular'), 'status': (11, 'regular'), 'body': (14, 'regular'), 'title': (20, 'bold')}
 
 # ASCII, Latin-1, and what the game's text actually uses beyond them: the em
 # dash and curly quote, the middle dot and arrows of the hints, and the mark
