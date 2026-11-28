@@ -158,6 +158,17 @@ static JSValue h_readText(JSContext *ctx, JSValueConst this_val, int argc, JSVal
   return s;
 }
 
+static JSValue h_readBytes(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  const char *path = JS_ToCString(ctx, argv[0]);
+  if (!path) return JS_EXCEPTION;
+  size_t n; uint8_t *b = js_load_file(ctx, &n, path);
+  if (!b) { JSValue e = JS_ThrowReferenceError(ctx, "cannot read %s", path); JS_FreeCString(ctx, path); return e; }
+  JS_FreeCString(ctx, path);
+  JSValue ab = JS_NewArrayBufferCopy(ctx, b, n);
+  js_free(ctx, b);
+  return ab;
+}
+
 static JSValue h_log(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
   const char *s = JS_ToCString(ctx, argv[0]);
   if (!s) return JS_EXCEPTION;
@@ -181,17 +192,32 @@ static JSValue h_close(JSContext *ctx, JSValueConst this_val, int argc, JSValueC
 // choice of row per pixel made while scaling, not a pass of its own.
 
 #define BANDS 4
-static uint8_t *cv; static int cw, chh;
+static uint8_t *cv, *bg; static int cw, chh;
 static uint32_t pal[BANDS][256];
 static const int band_level[BANDS] = { 256, 190, 120, 40 };   // /256, by the palette's bands
-static uint8_t spr[64][400];
+#define SPRITES 1024
+static uint8_t spr[SPRITES][400];
+static uint32_t *prev; static int prev_ok;          // the last frame shown, composed, for diffing
+static uint8_t *prev_cv; static int prev_lamp[5];   // the canvas and lamp that made it
 static int lamp_on, lamp_x, lamp_y, lamp_top, lamp_r2[3];
 
 static JSValue h_canvas(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
   int32_t w, h;
   if (JS_ToInt32(ctx, &w, argv[0]) || JS_ToInt32(ctx, &h, argv[1])) return JS_EXCEPTION;
-  free(cv); cv = calloc((size_t)w * h, 1); cw = w; chh = h;
-  return cv ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+  free(cv); cv = calloc((size_t)w * h, 1); free(bg); bg = calloc((size_t)w * h, 1); cw = w; chh = h;
+  free(prev); prev = calloc((size_t)w * h, 4); free(prev_cv); prev_cv = calloc((size_t)w * h, 1); prev_ok = 0;
+  return cv && bg && prev && prev_cv ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+}
+
+// keep() copies the canvas aside; restore() copies it back. The room's tiles
+// change only when the grid does, so they are drawn once and restored each frame.
+static JSValue h_keep(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  if (cv) memcpy(bg, cv, (size_t)cw * chh);
+  return JS_UNDEFINED;
+}
+static JSValue h_restore(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  if (cv) memcpy(cv, bg, (size_t)cw * chh);
+  return JS_UNDEFINED;
 }
 
 // palette(index, 0xRRGGBB): sets the colour in every band, darkened per band.
@@ -222,7 +248,7 @@ static JSValue h_sprite(JSContext *ctx, JSValueConst this_val, int argc, JSValue
   int32_t id; size_t n;
   if (JS_ToInt32(ctx, &id, argv[0])) return JS_EXCEPTION;
   uint8_t *b = JS_GetUint8Array(ctx, &n, argv[1]);
-  if (!b || n < 400 || id < 0 || id >= 64) return JS_ThrowRangeError(ctx, "sprite");
+  if (!b || n < 400 || id < 0 || id >= SPRITES) return JS_ThrowRangeError(ctx, "sprite");
   memcpy(spr[id], b, 400);
   return JS_UNDEFINED;
 }
@@ -232,7 +258,7 @@ static JSValue h_blit(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
   int32_t id, x0, y0, flip, li, dk;
   if (JS_ToInt32(ctx, &id, argv[0]) || JS_ToInt32(ctx, &x0, argv[1]) || JS_ToInt32(ctx, &y0, argv[2]) ||
       JS_ToInt32(ctx, &flip, argv[3]) || JS_ToInt32(ctx, &li, argv[4]) || JS_ToInt32(ctx, &dk, argv[5])) return JS_EXCEPTION;
-  if (id < 0 || id >= 64) return JS_ThrowRangeError(ctx, "sprite id");
+  if (id < 0 || id >= SPRITES) return JS_ThrowRangeError(ctx, "sprite id");
   for (int y = 0; y < 20; y++) {
     int yy = y0 + y; if (yy < 0 || yy >= chh) continue;
     for (int x = 0; x < 20; x++) {
@@ -256,29 +282,79 @@ static JSValue h_lamp(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
 }
 
 // Scale the canvas k times into a 32-bit XRGB destination, choosing each
-// pixel's palette row by its lamp band. One scaled row is built, then copied.
-static void write_scaled(uint8_t *dst, int pitch, int dw, int dh, int x0, int y0, int k) {
-  static uint32_t line[4096];
+// pixel's palette row by its lamp band. With `diff`, each composed pixel is
+// compared with the last frame shown and only runs that changed are written;
+// the lamp moves with the Worker, but only its band edges change colour.
+// Returns the number of canvas pixels written.
+static long write_scaled(uint8_t *dst, int pitch, int dw, int dh, int x0, int y0, int k, int diff) {
+  static uint32_t comp[4096], line[4096 * 4];
+  static uint8_t band[4096];
+  long wrote = 0;
+  if (!prev_ok) diff = 0;
+  // A row can be skipped outright when its colour numbers are unchanged and
+  // the lamp did not move (or neither the old lamp nor the new reaches it).
+  int lamp_same = lamp_on == prev_lamp[0] && lamp_x == prev_lamp[1] && lamp_y == prev_lamp[2] &&
+                  lamp_r2[2] == prev_lamp[3] && lamp_top == prev_lamp[4];
+  int r_now = 0, r_was = 0;
+  while ((r_now + 1) * (r_now + 1) <= lamp_r2[2]) r_now++;
+  while ((r_was + 1) * (r_was + 1) <= prev_lamp[3]) r_was++;
   for (int y = 0; y < chh; y++) {
     int dy = y0 + y * k;
     if (dy < 0 || dy + k > dh) continue;
     const uint8_t *src = cv + (size_t)y * cw;
-    int lit = lamp_on && y >= lamp_top, ddy = (y - lamp_y) * (y - lamp_y);
-    uint32_t *o = line;
-    for (int x = 0; x < cw; x++) {
-      int b = 0;
-      if (lit) { int d = (x - lamp_x) * (x - lamp_x) + ddy; b = d < lamp_r2[0] ? 0 : d < lamp_r2[1] ? 1 : d < lamp_r2[2] ? 2 : 3; }
-      uint32_t c = pal[b][src[x]];
-      for (int i = 0; i < k; i++) *o++ = c;
+    uint8_t *src_was = prev_cv + (size_t)y * cw;
+    uint32_t *was = prev + (size_t)y * cw;
+    if (diff && !memcmp(src, src_was, cw)) {
+      int near_now = lamp_on && y >= lamp_top && abs(y - lamp_y) <= r_now;
+      int near_was = prev_lamp[0] && y >= prev_lamp[4] && abs(y - prev_lamp[2]) <= r_was;
+      int same_state = lamp_on == prev_lamp[0] && lamp_top == prev_lamp[4];   // else every row's darkness changed
+      if (lamp_same || (same_state && !near_now && !near_was)) continue;
     }
-    int lo = x0 < 0 ? -x0 : 0, n = cw * k - lo;
-    if (x0 + lo + n > dw) n = dw - x0 - lo;
-    if (n <= 0) continue;
-    for (int i = 0; i < k; i++) memcpy(dst + (size_t)(dy + i) * pitch + (size_t)(x0 + lo) * 4, line + lo, (size_t)n * 4);
+    // The lamp's bands on this row: three rings give at most seven runs, so the
+    // band is set by run, not by a multiply per pixel.
+    memset(band, (lamp_on && y >= lamp_top) ? 3 : 0, cw);
+    if (lamp_on && y >= lamp_top) {
+      int ddy = (y - lamp_y) * (y - lamp_y);
+      for (int b = 2; b >= 0; b--) {
+        int rem = lamp_r2[b] - ddy;
+        if (rem <= 0) continue;
+        int half = 0;
+        while ((half + 1) * (half + 1) < rem) half++;      // d < r2  <=>  dx*dx < rem
+        int lo = lamp_x - half, hi = lamp_x + half;
+        if (lo < 0) lo = 0;
+        if (hi >= cw) hi = cw - 1;
+        if (lo <= hi) memset(band + lo, b, hi - lo + 1);
+      }
+    }
+    for (int x = 0; x < cw; x++) comp[x] = pal[band[x]][src[x]];
+    memcpy(src_was, src, cw);
+    int x = 0;
+    while (x < cw) {
+      if (diff && comp[x] == was[x]) { x++; continue; }
+      int e = x + 1;
+      if (diff) while (e < cw && comp[e] != was[e]) e++;
+      else e = cw;
+      int sx = x0 + x * k, n = (e - x) * k, off = 0;
+      if (sx < 0) { off = -sx; sx = 0; }
+      if (sx + (n - off) > dw) n = dw - sx + off;
+      if (n - off > 0) {
+        uint32_t *o = line;
+        for (int i = x; i < e; i++) for (int r = 0; r < k; r++) *o++ = comp[i];
+        for (int r = 0; r < k; r++)
+          memcpy(dst + (size_t)(dy + r) * pitch + (size_t)sx * 4, line + off, (size_t)(n - off) * 4);
+      }
+      memcpy(was + x, comp + x, (size_t)(e - x) * 4);
+      wrote += e - x;
+      x = e;
+    }
   }
+  prev_lamp[0] = lamp_on; prev_lamp[1] = lamp_x; prev_lamp[2] = lamp_y; prev_lamp[3] = lamp_r2[2]; prev_lamp[4] = lamp_top;
+  prev_ok = 1;
+  return wrote;
 }
 
-// show(mode, x0, y0, k) -> { write, push } in ms.
+// show(mode, x0, y0, k) -> { write, push } in ms, and { pixels } written.
+//   mode 2: as mode 1, but only the pixels that changed since the last frame.
 //   mode 0: the SDL window surface, then SDL_UpdateWindowSurface.
 //   mode 1: straight into the framebuffer page being shown (/dev/fb0, mmap).
 static JSValue h_show(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
@@ -287,7 +363,8 @@ static JSValue h_show(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
       JS_ToInt32(ctx, &k, argv[3])) return JS_EXCEPTION;
   if (!cv || k < 1 || cw * k > 4096) return JS_ThrowRangeError(ctx, "no canvas");
   double a = now_ms(), b, c;
-  if (mode == 1) {
+  long wrote;
+  if (mode == 1 || mode == 2) {
     if (fbfd < 0) {
       fbfd = open("/dev/fb0", O_RDWR);
       if (fbfd < 0 || ioctl(fbfd, FBIOGET_FSCREENINFO, &fbf) || ioctl(fbfd, FBIOGET_VSCREENINFO, &fbv))
@@ -300,14 +377,14 @@ static JSValue h_show(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
     ioctl(fbfd, FBIOGET_VSCREENINFO, &fbv);
     size_t page = (size_t)fbv.yoffset * fbf.line_length;
     if (page + (size_t)fbv.yres * fbf.line_length > fblen) page = 0;
-    write_scaled(fbmem + page, fbf.line_length, fbv.xres, fbv.yres, x0, y0, k);
+    wrote = write_scaled(fbmem + page, fbf.line_length, fbv.xres, fbv.yres, x0, y0, k, mode == 2);
     b = now_ms(); c = b;
   } else {
     if (!win) return JS_ThrowInternalError(ctx, "not open");
     SDL_Surface *s = SDL_GetWindowSurface(win);
     if (s->format->BytesPerPixel != 4) return JS_ThrowInternalError(ctx, "surface is not 32-bit");
     if (SDL_MUSTLOCK(s)) SDL_LockSurface(s);
-    write_scaled(s->pixels, s->pitch, s->w, s->h, x0, y0, k);
+    wrote = write_scaled(s->pixels, s->pitch, s->w, s->h, x0, y0, k, 0);
     if (SDL_MUSTLOCK(s)) SDL_UnlockSurface(s);
     b = now_ms();
     SDL_UpdateWindowSurface(win);
@@ -316,6 +393,7 @@ static JSValue h_show(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
   JSValue o = JS_NewObject(ctx);
   JS_SetPropertyStr(ctx, o, "write", JS_NewFloat64(ctx, b - a));
   JS_SetPropertyStr(ctx, o, "push", JS_NewFloat64(ctx, c - b));
+  JS_SetPropertyStr(ctx, o, "pixels", JS_NewInt64(ctx, wrote));
   return o;
 }
 
@@ -339,9 +417,12 @@ static const JSCFunctionListEntry host_funcs[] = {
   JS_CFUNC_DEF("sleep", 1, h_sleep),
   JS_CFUNC_DEF("cpu", 0, h_cpu),
   JS_CFUNC_DEF("readText", 1, h_readText),
+  JS_CFUNC_DEF("readBytes", 1, h_readBytes),
   JS_CFUNC_DEF("log", 1, h_log),
   JS_CFUNC_DEF("close", 0, h_close),
   JS_CFUNC_DEF("canvas", 2, h_canvas),
+  JS_CFUNC_DEF("keep", 0, h_keep),
+  JS_CFUNC_DEF("restore", 0, h_restore),
   JS_CFUNC_DEF("palette", 2, h_palette),
   JS_CFUNC_DEF("fill", 5, h_fill),
   JS_CFUNC_DEF("sprite", 2, h_sprite),

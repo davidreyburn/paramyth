@@ -225,6 +225,30 @@ Scripted walking for phases 1–3, the pad for phase 4.
   compare it with the last one, and write only the pixels that changed. The
   lamp moves with the Worker, but only its band edges change.
 
+## Spike 3 results (2026-11-28): the real renderer, and only what changed
+
+`render/brick.js` draws through the same pack manifest and the same cell code as
+the browser (`drawsFor`, `variantFor`, `glazeFor`); the licensed sheets become
+light/dark/clear cells at build time (`brick/build/pack-art.mjs`, output in the
+ignored `brick/out/art/`). The room is drawn once and kept by the host; the
+host writes only the pixels that changed, and skips rows whose colour numbers
+and lamp did not change. A screenshot mid-walk is clean.
+
+| Phase, 30 fps | CPU (one core) | JS + write a frame | Pixels written |
+|---|---|---|---|
+| Every pixel, walking | 41% | 1.8 + 8.8 ms | 87,040 |
+| Changed only, walking | **26%** | 1.7 + 3.8 ms | ~1,800 |
+| Changed only, standing | **15%** | 1.8 + 0.3 ms | 0 |
+
+- Re-deriving 204 tiles a frame had cost 20 ms of QuickJS; keeping the room
+  took it to 1.8 ms.
+- Times in ms move with the clock: the governor lowers it as load falls, so the
+  same tick measured 0.55 ms at 70% load and 1.3 ms at 30%. Compare CPU shares.
+- The buttons: A, B, X and Y arrive under their printed names (David pressed
+  each once), matching KNULLI-DEV-NOTES §4.
+- What is left standing still is the game itself: 60 ticks at ~1.3 ms is 8% of
+  a core, and 1.8 ms of JS a frame is 5%. Both are fine for now.
+
 ## Layout (proposed)
 
 | Path | What |
