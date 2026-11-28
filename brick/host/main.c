@@ -365,7 +365,9 @@ static void mix_colour(int i) {
     int r = ((c >> 16) & 255) + band_mix[b].r * band_mix[b].a / 256;
     int g = ((c >> 8) & 255) + band_mix[b].g * band_mix[b].a / 256;
     int l = (c & 255) + band_mix[b].b * band_mix[b].a / 256;
-    if (r > 255) r = 255; if (g > 255) g = 255; if (l > 255) l = 255;
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (l > 255) l = 255;
     int k = band_mix[b].keep;
     pal[b][i] = ((uint32_t)(r * k / 256) << 16) | ((uint32_t)(g * k / 256) << 8) | (uint32_t)(l * k / 256);
   }
