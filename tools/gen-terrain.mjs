@@ -200,6 +200,27 @@ function copse(p) {
   }).join(''));
 }
 
+// Rot: rotten ground, mottled, fraying into the grass at its edges, dark pocks
+// in it. Walked on, and it hurts.
+function rot(p) {
+  const mask = massMask(p, { n: 2, s: 2, w: 2, e: 2 }, 4, 2, 0x2071);
+  return mask.map((row, y) => row.map((on, x) => {
+    if (!on) return '.';
+    if (edgeOf(mask, x, y)) return hash(0x2072, x, y, p.col, p.row) < 0.6 ? '@' : '.';
+    const m = hash(0x2073, x >> 1, y >> 1, p.col);
+    return m < 0.28 ? '@' : '#';
+  }).join(''));
+}
+
+// Deep rot: too thick to cross. A dark heaving mass with a few bright lesions.
+function deeprot(p) {
+  const mask = massMask(p, { n: 1, s: 1, w: 1, e: 1 }, 3, 1, 0x2074);
+  return mask.map((row, y) => row.map((on, x) => {
+    if (!on) return '.';
+    return hash(0x2075, x, y, p.col, p.row) < 0.09 ? '#' : '@';
+  }).join(''));
+}
+
 const TYPES = [
   ['bank', 'the earth bank: the world ends at the foot of a barrow', bank],
   ['outcrop', 'the outcrop: rock a cap can open', outcrop],
@@ -210,6 +231,8 @@ const TYPES = [
   ['facade', 'its front wall', (p) => facade(p)],
   ['door', 'its door, which does not open', (p) => facade(p, true)],
   ['copse', 'a copse: trees as one mass', copse],
+  ['rot', 'rot: rotten ground, walked on, and it hurts', rot],
+  ['deeprot', 'deep rot: the world\u2019s edge, too thick to cross', deeprot],
 ];
 
 // Lay out: each type a block of COLS x 3 cells, types stacked.

@@ -427,17 +427,18 @@ function fieldRoom(seed, site, room, plan) {
   const gx = fx(room), gy = fy(room), ring = fieldRing(room);
   const k = [seed, room];
 
-  // Where the world ends, an earth bank (plans/field-terrain.md). Everywhere
-  // else the edge is open its whole length: crossing is walking.
+  // Where the world ends, deep rot: too thick to cross (plans/the-wide-field.md;
+  // it was an earth bank, plans/field-terrain.md). Everywhere else the edge is
+  // open its whole length: crossing is walking.
   const openN = gy > 0, openS = gy + 1 < FH, openW = gx > 0, openE = gx + 1 < FW;
-  for (let x = 0; x < COLS; x++) { if (!openN) g[x] = T.BANK; if (!openS) g[(ROWS - 1) * COLS + x] = T.BANK; }
-  for (let y = 0; y < ROWS; y++) { if (!openW) g[y * COLS] = T.BANK; if (!openE) g[y * COLS + COLS - 1] = T.BANK; }
+  for (let x = 0; x < COLS; x++) { if (!openN) g[x] = T.DEEPROT; if (!openS) g[(ROWS - 1) * COLS + x] = T.DEEPROT; }
+  for (let y = 0; y < ROWS; y++) { if (!openW) g[y * COLS] = T.DEEPROT; if (!openE) g[y * COLS + COLS - 1] = T.DEEPROT; }
   // A corner is solid only where it meets the world's edge, so nothing leaves
   // diagonally into a room that is not there; inside the Field corners are grass.
-  if (!openN || !openW) g[0] = T.BANK;
-  if (!openN || !openE) g[COLS - 1] = T.BANK;
-  if (!openS || !openW) g[(ROWS - 1) * COLS] = T.BANK;
-  if (!openS || !openE) g[ROWS * COLS - 1] = T.BANK;
+  if (!openN || !openW) g[0] = T.DEEPROT;
+  if (!openN || !openE) g[COLS - 1] = T.DEEPROT;
+  if (!openS || !openW) g[(ROWS - 1) * COLS] = T.DEEPROT;
+  if (!openS || !openE) g[ROWS * COLS - 1] = T.DEEPROT;
 
   // Nothing is built on the track, the mouth, or the two tiles inside the edge.
   const reserved = new Uint8Array(COLS * ROWS);
@@ -487,6 +488,16 @@ function fieldRoom(seed, site, room, plan) {
   const smalls = hrange(ring === 'outer' ? 2 : 1, ring === 'near' ? 2 : 3, ...k, 0xf1e2);
   for (let n = 0; n < smalls; n++) place(h(...k, n, 0xf1e6) % 3 === 0 ? 'copse' : 'outcrop', 10 + n);
 
+  // The Rotfields: rot creeps in from the world's edge, in tongues and
+  // patches, by smooth noise over the whole Field so neighbours agree. It
+  // takes grass and track, never stone: a ruin's floor stays clean.
+  let rot = 0;
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const i = y * COLS + x;
+    if (g[i] !== T.GRASS && g[i] !== T.TRACK) continue;
+    if (rotAt(seed, gx * COLS + x, gy * ROWS + y)) { g[i] = T.ROT; rot++; }
+  }
+
   if (mouth) {
     for (let r = 0; r < MOUTH.length; r++)
       for (let c = 0; c < MOUTH[r].length; c++) {
@@ -498,7 +509,27 @@ function fieldRoom(seed, site, room, plan) {
   const reach = mainSpace(g);
   for (let i = 0; i < g.length; i++) if (g[i] === T.STAIR_D) protect.push(i);
   const kinds = [built, mouth ? 'mouth' : null].filter(Boolean);
-  return { grid: g, archetype: 'field', features: kinds, ring, era: FIELD_ERA, plan, reach, protect };
+  return { grid: g, archetype: 'field', features: kinds, ring, rot, era: FIELD_ERA, plan, reach, protect };
+}
+
+// Smooth value noise over the whole Field, in tiles: one lattice for every
+// room, so rot that runs off one room's edge carries on into the next.
+function noise2(seed, x, y, cell) {
+  const gx0 = Math.floor(x / cell), gy0 = Math.floor(y / cell);
+  const fx_ = x / cell - gx0, fy_ = y / cell - gy0;
+  const v = (a, b) => (h(seed, a, b, 0x707) % 1000) / 500 - 1;       // -1..1 at lattice points
+  const s = (t) => t * t * (3 - 2 * t);
+  const a = v(gx0, gy0), b = v(gx0 + 1, gy0), c = v(gx0, gy0 + 1), d = v(gx0 + 1, gy0 + 1);
+  const ix = s(fx_), iy = s(fy_);
+  return (a * (1 - ix) + b * ix) * (1 - iy) + (c * (1 - ix) + d * ix) * iy;
+}
+// Rot at a Field tile (world coordinates): thick at the edge, thinning inward,
+// reaching about 7 tiles in on average and up to ~14 along its tongues.
+export function rotAt(seed, wx, wy) {
+  const W = FW * COLS, H = FH * ROWS;
+  const d = Math.min(wx, wy, W - 1 - wx, H - 1 - wy);
+  const reach = 7 + 5 * noise2(seed, wx, wy, 9) + 2 * noise2(seed ^ 0x5eed, wx, wy, 4);
+  return d < reach;
 }
 
 // The Field's features: their sizes, and how each is laid down.

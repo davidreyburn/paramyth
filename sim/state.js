@@ -169,6 +169,8 @@ export function createState(seed) {
     broken: [],        // rubble made floor, as `site:floor:room:tile` — the world changed, recorded
     scars: [],         // where furniture was blasted, same shape: the floor, remembered
     deaths: 0,
+    rotAt: -1,         // tick you stepped onto rot, or -1 off it
+    filthy: [],        // keys of carried things the rot has fouled: 'Filthy' is their name
     known: [],         // keys whose record has been read
     taken: [],         // keys of contents removed from the world
     dropped: [],       // what you put back down, and where it lies
@@ -206,7 +208,7 @@ export function hashState(s) {
     mix(r ? 1 : 0);
     if (r) { for (let i = 0; i < r.kind.length; i++) mix(r.kind.charCodeAt(i)); for (let i = 0; i < r.key.length; i++) mix(r.key.charCodeAt(i)); }
   }
-  mix(s.deaths || 0);
+  mix(s.deaths || 0); mix(s.rotAt ?? -1); mix((s.filthy || []).length);
   // A dropped thing is a ref plus a position, and the position is part of the
   // state: replay has to put it back on the same tile.
   mix(s.dropped.length);

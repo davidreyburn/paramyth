@@ -35,9 +35,14 @@ export function nameFor(s, kind, key) {
   if (key === undefined) return plain;
   if (String(key).startsWith('issue:')) return /[.]/.test(label) ? label : `Issue ${plain}`;
   const noun = nounOf(s.seed, key, kind, societyOf(chainFor(s, key)));
-  if (!noun) return plain;
+  // Rot fouls a thing, and that is what it is called from then on, whatever
+  // else could be read about it. Only the possessive outranks it.
+  const filthy = (s.filthy || []).includes(key);
+  if (!noun) return filthy ? `Filthy ${plain}` : plain;
   const owner = notableOwner(s, key);
-  return owner ? `${owner}\u2019s ${noun}` : `${adjectiveOf(readOf(s, key))} ${noun}`;
+  if (owner) return `${owner}\u2019s ${noun}`;
+  if (filthy) return `Filthy ${noun}`;
+  return `${adjectiveOf(readOf(s, key))} ${noun}`;
 }
 
 // The singular few: appraised, and its lead is someone notable.

@@ -120,7 +120,8 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
   const FLAT = { FLOOR: '#2b2521', WALL: '#4a443f', RUBBLE: '#736d6a', SARC: '#b1afa8', NICHE: '#16130f',
                  STAIR_D: '#d77000', STAIR_U: '#e5cba6', GRASS: '#3d4a2a',
                  BANK: '#4a5a30', OUTCROP: '#6b655e', RUIN: '#8a857a', FENCE: '#6b4a24',
-                 TRACK: '#7a6a4f', ROOF: '#6b4530', FACADE: '#9a907e', DOOR: '#6b4a24', COPSE: '#3e5428' };
+                 TRACK: '#7a6a4f', ROOF: '#6b4530', FACADE: '#9a907e', DOOR: '#6b4a24', COPSE: '#3e5428',
+                 ROT: '#6a0a32', DEEPROT: '#2a0614' };
 
   function room(s, tone) {
     const grid = gridOf(s);
@@ -195,6 +196,24 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
   // A sprite whose feet stay put while it is squashed or stretched.
   const stand = (id, x, y, w, hh, flip, tone, level = 16) =>
     host.blitEx(id, x - (w >> 1), HUD + y + 6 - hh, w, hh, flip ? 1 : 0, colour(tone.light), colour(tone.dark), level);
+
+  // Spores over the rot: pale-green motes rising from about one rotten tile in
+  // six, each on its own beat. The palette's one cold-bright colour, drawn in
+  // the interface band so no lamp dims it: fungal light, which should read as
+  // wrong from across a room (design/palette.md). A function of the tick.
+  function spores(s) {
+    if (s.floor >= 0) return;
+    const g = gridOf(s), c = ui(P.spore);
+    for (let i = 0; i < g.length; i++) {
+      if (g[i] !== T.ROT) continue;
+      const k = h(s.seed, i, 0x5b0e);
+      if (k % 6) continue;
+      const life = 48, age = (s.tick + (k >> 3)) % life;
+      const x = (i % COLS) * TILE + 4 + ((k >> 7) % 12) + (((age >> 3) + (k >> 11)) % 3) - 1;
+      const y = HUD + ((i / COLS) | 0) * TILE + 16 - (age >> 1);
+      if (age < life - 4) host.fill(x, y, 1, 1, c);
+    }
+  }
 
   // Your remains: a faint verdigris disc that breathes, dithered, fading when emptied.
   function auras(s) {
@@ -369,6 +388,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     else host.restore();
     auras(s);
     things(s, tone);
+    spores(s);
     charges(s);
     foes(s);
     pops(s);
@@ -594,6 +614,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
           const t = g[i], hex = t === T.STAIR_D ? P.ember : t === T.STAIR_U ? P.parchment
                               : t === T.WALL || t === T.RUIN ? '#5a534c' : t === T.BANK ? '#3f4a2c' : t === T.FENCE ? '#6b4a24'
                               : t === T.ROOF || t === T.FACADE || t === T.DOOR ? '#6b4530' : t === T.COPSE ? '#2f4220' : t === T.TRACK ? '#4a3f2e'
+                              : t === T.ROT ? '#6a0a32' : t === T.DEEPROT ? '#3a0618'
                               : t === T.RUBBLE || t === T.SARC || t === T.OUTCROP ? '#3a342e' : null;
           if (hex) host.fill(x + (i % COLS) * K, y + ((i / COLS) | 0) * K, K, K, ui(hex));
         }

@@ -333,5 +333,45 @@ if (spot) {
   ok('a cap against the end of the world breaks none of it', opened.length === 0, opened.length ? `opened ${opened.join(' ')}` : 'held');
 }
 
+// --- the Rotfields (plans/the-wide-field.md, step 4) ----------------------------
+{
+  const { FW, FH, FIELD_CAMP, fieldRing, ROWS: R } = await import('../core/gen.js');
+  const { ROT_TICKS } = await import('../sim/step.js');
+  const { nameFor } = await import('../sim/record.js');
+  let rotOutside = 0, edgeOk = true, rotRooms = 0;
+  for (let room = 0; room < FW * FH; room++) {
+    const g = roomTiles(SEED, 0, -1, room).grid;
+    const n = [...g].filter((x) => x === T.ROT).length;
+    if (n) rotRooms++;
+    if (n && fieldRing(room) !== 'outer') rotOutside++;
+    const x = room % FW, y = (room / FW) | 0;
+    for (let i = 0; i < COLS; i++) { if (y === 0 && g[i] !== T.DEEPROT) edgeOk = false; if (y === FH - 1 && g[(R - 1) * COLS + i] !== T.DEEPROT) edgeOk = false; }
+    for (let j = 0; j < R; j++) { if (x === 0 && g[j * COLS] !== T.DEEPROT) edgeOk = false; if (x === FW - 1 && g[j * COLS + COLS - 1] !== T.DEEPROT) edgeOk = false; }
+  }
+  ok('rot lies in the outer ring, and nowhere nearer the camp', rotRooms > 0 && rotOutside === 0, `${rotRooms} rooms with rot`);
+  ok('the world’s edge is deep rot all round', edgeOk);
+  ok('and deep rot is solid, and nothing breaks it', solidTile(T.DEEPROT) && !(await import('../core/grid.js')).breakable(T.DEEPROT));
+
+  // Stand on rot, and on clean ground, for the same time.
+  let room = -1, tile = -1;
+  for (let r = 0; r < FW * FH && tile < 0; r++) {
+    const { grid, reach } = roomTiles(SEED, 0, -1, r);
+    for (let i = 0; i < grid.length; i++) if (grid[i] === T.ROT && reach[i] && (i % COLS) > 1 && (i % COLS) < COLS - 2 && ((i / COLS) | 0) > 1 && ((i / COLS) | 0) < R - 2) { room = r; tile = i; break; }
+  }
+  ok('there is rot to stand on', tile >= 0);
+  const on = createState(SEED); on.room = room; enterRoom(on); on.foes = []; on.hp = 12;
+  on.x = ((tile % COLS) * TILE + TILE / 2) * UNITS; on.y = (((tile / COLS) | 0) * TILE + TILE / 2) * UNITS;
+  on.carried = [{ kind: 'gem', key: '1:0:1:3' }, { kind: 'trinket', key: '1:0:2:4' }, { kind: 'bones', key: '1:0:3:5' }];
+  step(on, 0, SYSTEMS);
+  ok('the first step onto rot says so', !!saying(on) && saying(on).text === 'The ground is rotten', saying(on)?.text);
+  for (let i = 0; i < ROT_TICKS * 6; i++) step(on, 0, SYSTEMS);
+  ok('rot takes a point every second and a half', on.hp === 12 - 6, `${12 - on.hp} points in ${ROT_TICKS * 6} ticks`);
+  ok('and fouls cargo: Filthy things are called so', on.filthy.length > 0 && on.filthy.every((k) => nameFor(on, on.carried.find((r) => r.key === k).kind, k).startsWith('Filthy ')),
+     on.filthy.map((k) => nameFor(on, on.carried.find((r) => r.key === k).kind, k)).join(', ') || 'none fouled');
+  const off = createState(SEED); off.hp = 12;
+  for (let i = 0; i < ROT_TICKS * 6; i++) step(off, 0, SYSTEMS);
+  ok('clean ground costs nothing', off.hp === 12 && off.filthy.length === 0);
+}
+
 console.log(failures ? `\n  ${failures} failed\n` : '\n  all tool gates passed\n');
 process.exit(failures ? 1 : 0);

@@ -514,6 +514,72 @@
         "dark": "#22301a"
       },
       "_": "Trees as one mass, on the Field."
+    },
+    "ROT": {
+      "kind": "nineslice",
+      "base": "GROUND",
+      "shade": 1,
+      "sheet": "terrain",
+      "origin": [
+        0,
+        27
+      ],
+      "inner": {
+        "nw": [
+          3,
+          0
+        ],
+        "ne": [
+          4,
+          0
+        ],
+        "sw": [
+          3,
+          1
+        ],
+        "se": [
+          4,
+          1
+        ]
+      },
+      "tone": {
+        "light": "#a5004c",
+        "dark": "#3a0a1f"
+      },
+      "_": "The Rotfields' ground: rot-red, palette.rot (plans/the-wide-field.md). Walked on; it hurts."
+    },
+    "DEEPROT": {
+      "kind": "nineslice",
+      "base": "GROUND",
+      "shade": 1,
+      "sheet": "terrain",
+      "origin": [
+        0,
+        30
+      ],
+      "inner": {
+        "nw": [
+          3,
+          0
+        ],
+        "ne": [
+          4,
+          0
+        ],
+        "sw": [
+          3,
+          1
+        ],
+        "se": [
+          4,
+          1
+        ]
+      },
+      "tone": {
+        "light": "#d0306e",
+        "dark": "#24060f"
+      },
+      "_": "Deep rot: the world's edge on the Field, too thick to cross. Its lesions are the brightest rot."
     }
   },
   "player": {

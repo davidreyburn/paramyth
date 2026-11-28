@@ -337,9 +337,9 @@ function openGround() {
     const bites = [];
     let widest = 0;
     for (let i = 0; i < 400; i++) {
-      const hp = s.hp;
+      const hurt = s.hurtAt;
       step(s, setVerb(0, VERB.RIGHT, true), SYSTEMS);
-      if (s.hp < hp) bites.push(i);
+      if (s.hurtAt !== hurt) bites.push(i);            // a bite marks hurtAt; the rot underfoot does not
       // Breaking contact is getting clear of lunge range at some point; on open
       // ground the dog closes to its orbit again afterwards, so the widest gap
       // is the measure, not the last.

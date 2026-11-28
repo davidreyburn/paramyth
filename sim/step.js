@@ -41,6 +41,9 @@ export const LOAD = { light: [1, 1], laden: [3, 4], overloaded: [11, 20] };
 // to avoid the fight, not a guarantee that fighting ruins the run.
 const FRAGILE_DEN = 24;
 
+// The Rotfields: a point of health every second and a half on rotten ground.
+export const ROT_TICKS = 90;
+
 const tileUnder = (grid, x, y) => {
   const tx = Math.floor(x / (TILE*UNITS)), ty = Math.floor(y / (TILE*UNITS));
   return tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS ? grid[ty*COLS + tx] : T.WALL;
@@ -225,6 +228,18 @@ export function applyAction(s, a) {
         s.foes = s.foes.filter((x) => x.id !== f.id);
         s.pops.push({ x: f.x, y: f.y, at: s.tick, kind: f.kind });   // where it died, for the glass
       }
+      break;
+    }
+    // The rotten ground (plans/the-wide-field.md): it costs health and it
+    // fouls cargo. Not a blow: no knockback, no i-frames, nothing breaks.
+    // Instead, one time in three, a thing you carry becomes Filthy, which is
+    // its name from then on (David: "it's dirty").
+    case 'rot': {
+      s.hp -= a.n;
+      const foul = s.carried.filter((r) => !s.filthy.includes(r.key) && !String(r.key).startsWith('issue:'));
+      if (foul.length && hchance(1, 3, s.seed, s.tick, s.hp, 0xf117))
+        s.filthy.push(foul[(s.tick + s.hp) % foul.length].key);
+      if (s.hp <= 0) die(s);
       break;
     }
     case 'bite':
@@ -471,6 +486,17 @@ export function step(s, frame, systems = []) {
   else if (s.x > RW) go(s.room + 1, 'x', HALF + UNITS, true)      || (s.x = RW - HALF);
   if (s.y < 0)       go(s.room - w, 'y', RH - HALF - UNITS)       || (s.y = HALF);
   else if (s.y > RH) go(s.room + w, 'y', HALF + UNITS)            || (s.y = RH - HALF);
+
+  // Standing on rot. The first touch says so; then every ROT_TICKS it takes a
+  // point of health, for as long as you stay on it.
+  const underfoot = (() => {
+    const g = gridOf(s), tx = Math.floor(s.x / (TILE * UNITS)), ty = Math.floor(s.y / (TILE * UNITS));
+    return tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS ? g[ty * COLS + tx] : -1;
+  })();
+  if (underfoot === T.ROT) {
+    if (s.rotAt < 0) { s.rotAt = s.tick; s.say = { text: 'The ground is rotten', at: s.tick }; }
+    else if ((s.tick - s.rotAt) % ROT_TICKS === ROT_TICKS - 1) applyAction(s, { k: 'rot', n: 1 });
+  } else s.rotAt = -1;
 
   // One button. The stair UNDER YOUR FEET outranks anything lying beside it —
   // the reverse order let a pot next to the stairs strand you on a floor.
