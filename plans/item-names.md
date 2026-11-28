@@ -1,6 +1,6 @@
 # Item Names
 
-*2026-11-28. David: "items need an overhaul. they are too wordy. they need to
+*2026-11-28. Built the same day (see Done). David: "items need an overhaul. they are too wordy. they need to
 take the form of [Adjective] [Item Name] and maintain a concise format." A
 plan; nothing here is built yet.*
 
@@ -40,7 +40,7 @@ The names just don't show it.
 ### The form: [Adjective] [Noun]
 
 Title Case. Two words, where a hyphenated compound counts as one ("Ash-Urn",
-"Oath-Ring"). At most 18 characters.
+"Oath-Ring"). At most 20 characters (18 left no room for "Silver Market-Weight").
 
 - **The noun says what it is**, authored per society × kind, so the texture
   of the old pools survives in the nouns: *Sabre, Gladius, Cutlass, Arming
@@ -111,7 +111,18 @@ Aurelion Sabre                       (in its colour)
      wear and coarse class has its adjective;
    - existing coverage: every noun is reachable.
 
-## For David
+## Done (2026-11-28)
+
+David's answers: Free Kingdoms are **Silver**, the Outer Lands **Outer**;
+names change as you learn; colour by worth band; "[Name]'s [Noun]" only for the
+singular few. Built as planned: `core/names.js` (nouns, three adjective tables),
+`nameFor` and `nameTier` in `sim/record.js` composing from what this Worker
+reads, the two-line card on the Brick, and the gates (form, no society in a
+noun, no unread origin in a name, coverage). Grave-dirt reads **Buried**, a
+repair **Mended**. "Someone notable" is a lead whose actor is notable, once
+appraised. Wear reads at Swift 1, so a new Worker mostly sees wear words.
+
+## For David (answered)
 
 1. **The society adjectives.** Proposed above (*Scrap, Bandit, Ashmark,
    Aurelion, Isles, Imperial, Deep, Seamless*). Free Kingdoms as **Ashmark**

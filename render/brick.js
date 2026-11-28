@@ -20,7 +20,8 @@ import { visible, gridOf, containerItems, roomView } from '../sim/room.js';
 import { campStations } from '../core/camp.js';
 import { prompt } from '../sim/prompt.js';
 import { hitBox, carriedBulk, tier, PACK_COLS, PACK_ROWS, CONT_COLS, CONT_ROWS, STASH_COLS, STASH_ROWS, BULK_BUDGET, STASH_SLOTS } from '../sim/carry.js';
-import { itemValue, viewOf, leadFor, placeLabel, atPlace, nameFor, APPRAISAL_FEE, leads, placeHere } from '../sim/record.js';
+import { itemValue, viewOf, leadFor, placeLabel, atPlace, nameFor, nameTier, APPRAISAL_FEE, leads, placeHere } from '../sim/record.js';
+import { WEAR_ADJ } from '../core/names.js';
 import { SLOTS, bulkOf } from '../core/items.js';
 
 export const HUD = 16;                       // world pixels above the room: 48 on the panel
@@ -392,6 +393,10 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     lamp: '#d77000', hp: '#c2836b', hpGone: '#2a2622', warn: '#c2836b', lead: '#b09a63',
     read: '#9aa87e', unread: '#7d7060',
   };
+  // A name's colour is the worth band this Worker can see (sim/record.js nameTier).
+  const TIER = { plain: '#b1afa8', unread: '#e5cba6', crude: '#8a8580', made: '#ece6d8', green: '#8fbf6a',
+                 blue: '#78a4dc', violet: '#b48ad4', sigil: '#f0c63c', named: '#e8893a' };
+  const cap = (w) => String(w).replace(/^./, (c) => c.toUpperCase());
   const len = (str) => [...String(str)].length;
   const say = (f, x, y, str, hex, max) => host.text(fonts[f].id, x, y, String(str), ui(hex), max);
   const sayMid = (f, y, str, hex, cx = W >> 1, max = W - 8) => {
@@ -472,9 +477,10 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     const x0 = (W - total) >> 1;
     const ROW = isPack ? 36 : 0;
     const panelH = (two ? Math.max(lRows, PACK_ROWS) : PACK_ROWS) * CELL + PAD * 2 + fonts.label.h;
-    const block = lh * 4 + 6 + ROW + panelH + 3 + fonts.label.h;
-    const info = HUD + Math.max(2, (H - HUD - block) >> 1), y0 = info + lh * 4 + 6;
-    box(4, info - 2, W - 8, lh * 4 + 3, C.panel, null);
+    const cardH = fonts.body.h + lh + 4;
+    const block = cardH + 6 + ROW + panelH + 3 + fonts.label.h;
+    const info = HUD + Math.max(2, (H - HUD - block) >> 1), y0 = info + cardH + 6;
+    box(4, info - 2, W - 8, cardH + 2, C.panel, null);
 
     if (two) {
       const title = isStash ? `STASH \u00b7 ${cont.length}/${STASH_SLOTS}`
@@ -504,28 +510,22 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
                : 'A equip \u00b7 Y put all down \u00b7 \u2191 gear \u00b7 Select status';
     sayMid('label', Math.min(H - fonts.label.h - 1, y0 + ROW + p.h + 3), hint, C.dim);
 
-    // What the cursor is on: its name, weight and price, and what this
-    // character can read of its history. Four lines above the panels.
+    // What the cursor is on, in two lines (plans/item-names.md): its name in
+    // the colour of the worth this Worker can see, then weight, price, mark and
+    // the wear that can be read. `~` is an estimate.
     const under = s.side === 0 ? cont[s.cur] : s.side === 2 ? s.equipped[SLOTS[s.cur]] : s.carried[s.cur];
-    if (s.side === 2 && !under) sayMid('status', info, `${SLOTS[s.cur]} \u2014 empty`, C.dim);
+    if (s.side === 2 && !under) sayMid('body', info, `${cap(SLOTS[s.cur])} — empty`, C.dim);
     if (under && under.kind) {
       const v = viewOf(s, under.key, under.kind), val = itemValue(s, under);
-      sayMid('status', info, v.name, C.text);
+      sayMid('body', info, v.name, TIER[nameTier(s, under.kind, under.key)] || C.text);
       const glyph = (id) => (pack && pack.marks && pack.marks[id]) || v.mark.glyph;
       const slot = v.mark.state === 'read' ? `[${glyph(v.mark.sigil)}]` : v.mark.state === 'unread' ? '[?]'
-                 : v.mark.state === 'effaced' ? '[\u2014]' : '';
-      const worth = `bulk ${bulkOf(under.kind)} \u00b7 ${val} scrap${v.full ? '' : ' (est.)'}`;
-      const whence = `${slot}${slot ? ' ' : ''}${v.origin.label}`;
-      // Two colours on one line: the weight and price, then where it is from.
-      const f = fonts.status, total = len(worth) + 3 + len(whence), x1 = (W - Math.min(total * f.w, W - 8)) >> 1;
-      const wrote = say('status', x1, info + lh, worth + ' \u00b7 ', C.bone, W - 8);
-      say('status', x1 + wrote, info + lh, whence, v.origin.state === 'read' ? C.read : C.unread, W - 4 - x1 - wrote);
-      sayMid('status', info + lh * 2, v.wear.length ? v.wear.map((w) => (w.legible ? w.label : '[?]')).join(' \u00b7 ') : 'unworn', C.unread);
-      const lead = leadFor(s, under.key);
-      if (lead) {
-        const there = atPlace(s, lead.place);
-        sayMid('status', info + lh * 3, `\u2192 ${lead.actor.name} ${lead.actor.house} \u00b7 ${lead.act} \u00b7 ${there ? 'HERE' : placeLabel(lead.place)}`, there ? C.lamp : C.lead);
-      }
+                 : v.mark.state === 'effaced' ? '[—]' : '';
+      const wearAdj = Object.fromEntries(WEAR_ADJ);
+      const worn = v.wear.filter((w) => w.legible).map((w) => wearAdj[w.cat]);
+      if (v.wear.some((w) => !w.legible)) worn.push('?');
+      const line = [`${bulkOf(under.kind)} bulk`, `${v.full ? '' : '~'}${val} scrap`, slot, worn.join(', ')].filter(Boolean).join(' · ');
+      sayMid('status', info + fonts.body.h + 1, line, C.bone);
     }
   }
 

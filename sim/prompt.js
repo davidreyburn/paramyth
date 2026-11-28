@@ -35,7 +35,7 @@ export function prompt(s) {
   if (!c) return null;
   if (isPortable(c.kind) && carriedBulk(s) + bulkOf(c.kind) > BULK_BUDGET)
     return { text: `Too heavy — drop something first`, refuse: true, target: c };
-  // The verb names the thing — "Pick up Aurelion arming sword", not "Pick up
+  // The verb names the thing — "Pick up Inscribed Sabre", not "Pick up
   // sword". `verbFor` still exists as the rule that every kind HAS a verb.
   const nm = nameFor(s, c.kind, c.key);
   if (isContainer(c.kind) && c.open) return { text: `Search ${nm}`, target: c };

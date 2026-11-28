@@ -1,87 +1,115 @@
-// L1: what things are CALLED. A name is society × kind, chosen once per
-// address and never stored — so the same pot is the same pot forever, and a
-// "notched hanger" is always a bandit's blade and never Aurelion's.
+// L1: what things are CALLED (plans/item-names.md). A name is
 //
-// Content, not code. Every entry here was chosen, not generated: "Aurelion
-// arming sword" and "notched cleaver" are good BECAUSE somebody picked them, and
-// a mad-lib would flatten the exact texture this table exists to supply.
+//   [Adjective] [Noun]
 //
-// Only the (society, kind) pairs that can actually occur are filled. A pair
-// with no pool falls back to the kind's plain label, which is how containers,
-// furniture and Company issue stay generic without a hole showing.
+// in Title Case, two words (a hyphenated compound is one), at most 20
+// characters. The NOUN says what the thing is: chosen once per address from its
+// society's pool, so the same pot is the same pot forever. The ADJECTIVE is the
+// best thing the person looking can READ about it, so a name gets better as you
+// learn, the roguelike way:
+//
+//   1. its origin, if read (Lore, or the appraiser)   Aurelion Sabre
+//   2. else its strongest legible wear (Swift)          Inscribed Sabre
+//   3. else what anyone can see (the coarse class)      Fine Sabre
+//
+// The few that the appraiser proves belonged to someone notable take that
+// person's name instead: "Meg's Sabre". The possessive is reserved for them.
+//
+// No noun names a society: a name that said "Aurelion" to a Worker with Lore 0
+// gave away the biggest number in the price for free (30 of the 98 old names did).
+//
+// Content, not code: every noun was chosen, most of them from the old names
+// with the society taken out. Only the (society, kind) pairs that can occur
+// are filled; a pair with no pool keeps its plain label.
 
-import { h, hpick } from './addr.js';
+import { hpick } from './addr.js';
 
-export const NAME_POOLS = {
+export const NOUN_POOLS = {
   scrapper: {
-    pot:     ['cracked cookpot', 'tar-bucket', 'dented stewpot'],
-    bones:   ['dog bones', 'a scrapper’s finger-bones'],
-    trinket: ['bent buckle', 'tin whistle', 'knucklebone charm'],
+    pot:     ['Cookpot', 'Tar-Bucket', 'Stewpot'],
+    bones:   ['Dog-Bones', 'Finger-Bones'],
+    trinket: ['Buckle', 'Whistle', 'Charm'],
   },
   bandit: {
-    pot:     ['stolen kettle', 'camp-pot, blackened'],
-    bones:   ['a hanged man’s bones', 'picked-over bones'],
-    trinket: ['cut purse-string', 'red-dyed armband', 'looted ring, resized'],
+    pot:     ['Kettle', 'Camp-Pot'],
+    bones:   ['Neck-Bones', 'Bones'],
+    trinket: ['Purse-String', 'Armband', 'Ring'],
   },
   free: {
-    pot:     ['Ashmark stoneware pot', 'Company billy-can', 'glazed crock'],
-    bones:   ['a Company man’s bones', 'labourer’s bones'],
-    trinket: ['Company token', 'Ashmark market-weight', 'tin saint'],
+    pot:     ['Crock', 'Billy-Can', 'Jug'],
+    bones:   ['Bones', 'Ribs'],
+    trinket: ['Token', 'Market-Weight', 'Saint'],
   },
   outer: {
-    pot:     ['Isles salt-jar', 'sea-glazed pot'],
-    urn:     ['shell-lidded urn', 'Isles ash-jar'],
-    bones:   ['a sailor’s bones', 'whalebone fragments'],
-    trinket: ['cowrie string', 'Isles compass-stone', 'sailor’s ear-ring'],
-    key:     ['sea-chest key', 'verdigris ship-key'],
-    gem:     ['uneven pearl', 'sea-agate'],
-    sword:   ['Isles cutlass', 'hooked boarding-blade'],
+    pot:     ['Salt-Jar', 'Pot'],
+    urn:     ['Shell-Urn', 'Ash-Jar'],
+    bones:   ['Whalebone', 'Bones'],
+    trinket: ['Cowries', 'Compass-Stone', 'Earring'],
+    key:     ['Chest-Key', 'Ship-Key'],
+    gem:     ['Pearl', 'Agate'],
+    sword:   ['Cutlass', 'Hook-Blade'],
   },
   aurelion: {
-    pot:     ['cohort mess-pot', 'field cauldron'],
-    urn:     ['war-dead urn', 'Cohort ash-urn', 'Grimhaven funerary urn'],
-    bones:   ['a lanceman’s bones', 'a shieldbearer’s bones'],
-    trinket: ['Cohort badge', 'oath-ring', 'campaign medal'],
-    key:     ['armoury key', 'Grimhaven gate-key'],
-    gem:     ['oath-garnet', 'signet stone'],
-    sword:   ['Aurelion arming sword', 'Cohort short-sword', 'lancer’s sabre'],
+    pot:     ['Mess-Pot', 'Cauldron'],
+    urn:     ['War-Urn', 'Ash-Urn', 'Funeral-Urn'],
+    bones:   ['Bones', 'Skull'],
+    trinket: ['Badge', 'Oath-Ring', 'Medal'],
+    key:     ['Armoury-Key', 'Gate-Key'],
+    gem:     ['Garnet', 'Signet'],
+    sword:   ['Sabre', 'Short-Sword', 'Longsword'],
   },
   empire: {
-    pot:     ['Archive ink-pot', 'temple offering-bowl'],
-    urn:     ['reliquary urn', 'Ascension ash-urn', 'Vault canopic jar'],
-    bones:   ['an anointed’s bones', 'a Keeper’s bones'],
-    trinket: ['sun-disc', 'Archive seal', 'Warden’s token'],
-    key:     ['Vault key', 'Archive cipher-key'],
-    gem:     ['sun-topaz', 'Vault sapphire'],
-    crystal: ['Ascension crystal', 'temple prism'],
-    sword:   ['imperial gladius', 'Warden’s blade', 'sun-etched sword'],
+    pot:     ['Ink-Pot', 'Bowl'],
+    urn:     ['Reliquary', 'Ash-Urn', 'Canopic-Jar'],
+    bones:   ['Bones', 'Skull'],
+    trinket: ['Sun-Disc', 'Seal', 'Token'],
+    key:     ['Vault-Key', 'Cipher-Key'],
+    gem:     ['Topaz', 'Sapphire'],
+    crystal: ['Crystal', 'Prism'],
+    sword:   ['Gladius', 'Blade', 'Sun-Sword'],
   },
   depths: {
-    urn:     ['unnumbered vessel', 'sealed black urn'],
-    bones:   ['bones that are not bones', 'the unnumbered’s bones'],
-    crystal: ['hollow-crowned crystal', 'deep-lit shard'],
-    gem:     ['eyeless gem', 'stone that hums'],
-    trinket: ['Apostle’s token', 'ring of no metal'],
-    key:     ['key to nothing found', 'nine-toothed key'],
+    urn:     ['Vessel', 'Black-Urn'],
+    bones:   ['Bones', 'Remnants'],
+    crystal: ['Shard', 'Crystal'],
+    gem:     ['Eye-Gem', 'Humstone'],
+    trinket: ['Token', 'Ring'],
+    key:     ['Key', 'Tooth-Key'],
   },
-  // Unrecorded is told apart by WHAT IT IS, not by a stamp: it bears no sigil
-  // and needs none, because a seamless vessel is not mistakable for a
-  // scrapper's cookpot. "Physically unheard of" (DJ) is a name until it earns
-  // a sprite.
+  // Unrecorded is told apart by WHAT IT IS: a seamless vessel is not mistaken
+  // for a scrapper's cookpot, and the adjective says so once it is read.
   unrecorded: {
-    urn:     ['seamless vessel', 'jar with no seam'],
-    bones:   ['bones of no animal', 'too-long bones'],
-    crystal: ['crystal, warm to the touch', 'wrong-angled crystal'],
-    gem:     ['ring of black glass', 'stone that is not a stone'],
-    trinket: ['thing of unknown use', 'folded metal'],
-    key:     ['key with no wards', 'a shape like a key'],
+    urn:     ['Vessel', 'Jar'],
+    bones:   ['Bones', 'Long-Bones'],
+    crystal: ['Crystal', 'Shard'],
+    gem:     ['Ring', 'Stone'],
+    trinket: ['Device', 'Fold'],
+    key:     ['Key', 'Keyform'],
   },
 };
 
-// The name for one address. Null when no pool exists, so the caller can fall
-// back to the kind's label rather than this file inventing one.
-export function nameOf(seed, key, kind, society) {
-  const pool = NAME_POOLS[society] && NAME_POOLS[society][kind];
+// The adjectives. Society: when its origin is read. Free Kingdoms are Silver
+// and the Outer Lands Outer (David, 2026-11-28).
+export const SOCIETY_ADJ = {
+  scrapper: 'Scrap', bandit: 'Bandit', free: 'Silver', aurelion: 'Aurelion',
+  empire: 'Imperial', outer: 'Outer', depths: 'Deep', unrecorded: 'Seamless',
+};
+// Wear: when Swift reads it. In order of strength (what it does to a price),
+// strongest first, so the one that matters most names the thing.
+export const WEAR_ADJ = [
+  ['effacement', 'Scoured'], ['inscribed', 'Inscribed'], ['repair', 'Mended'],
+  ['grave-dirt', 'Buried'], ['staining', 'Stained'], ['polish', 'Worn'],
+];
+// What anyone can see.
+export const COARSE_ADJ = { crude: 'Crude', made: 'Fine', alien: 'Strange' };
+
+export const MAX_NAME = 20;
+export const title = (s) => String(s).replace(/(^|[\s-])([a-z])/g, (_, a, b) => a + b.toUpperCase());
+
+// The noun for one address. Null when no pool exists, so the caller keeps the
+// kind's plain label rather than this file inventing one.
+export function nounOf(seed, key, kind, society) {
+  const pool = NOUN_POOLS[society] && NOUN_POOLS[society][kind];
   if (!pool || !pool.length) return null;
   const str = String(key);
   let acc = 0;
@@ -89,12 +117,21 @@ export function nameOf(seed, key, kind, society) {
   return hpick(pool, seed, acc, 0xa010);
 }
 
-// Every name in the table, for the coverage gate: a name nothing can reach is
+// The adjective from what is read: { origin: {state, society, label}, wear: [{cat, legible}] },
+// the shape sim/record.js viewOf() returns.
+export function adjectiveOf(view) {
+  if (view.origin.state === 'read') return SOCIETY_ADJ[view.origin.society];
+  const legible = new Set(view.wear.filter((w) => w.legible).map((w) => w.cat));
+  for (const [cat, adj] of WEAR_ADJ) if (legible.has(cat)) return adj;
+  return COARSE_ADJ[view.origin.label] || 'Fine';
+}
+
+// Every noun in the table, for the coverage gate: a noun nothing can reach is
 // dead content that looks exactly like working content.
-export function allNames() {
+export function allNouns() {
   const out = [];
-  for (const [society, kinds] of Object.entries(NAME_POOLS))
-    for (const [kind, names] of Object.entries(kinds))
-      for (const name of names) out.push({ society, kind, name });
+  for (const [society, kinds] of Object.entries(NOUN_POOLS))
+    for (const [kind, nouns] of Object.entries(kinds))
+      for (const noun of nouns) out.push({ society, kind, noun });
   return out;
 }

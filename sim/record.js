@@ -11,7 +11,7 @@ import { ERAS, eraFor, absDepth } from '../core/gen.js';
 import { chainOf, marksOf, readMarks, worthOf, describe,
          leadOf, placeLabel, possessionsOf, occupantOf,
          societyOf, markState, wearOf, SOCIETY, SIGILS, WEAR, EFFACED_TIER, SIGIL_WORTH } from '../core/provenance.js';
-import { nameOf } from '../core/names.js';
+import { nounOf, adjectiveOf, title } from '../core/names.js';
 import { valueOf, labelOf } from '../core/items.js';
 
 // --- provenance, as the game sees it ---------------------------------------
@@ -25,11 +25,45 @@ export function chainFor(s, key) {
 
 export const marksFor = (s, key) => readMarks(marksOf(chainFor(s, key)), s.stats);
 
-// What a thing is called. Society × kind, from its own address; a kind with no
-// pool for that society keeps its plain label, which is how a chest stays a
-// chest without a hole showing.
-export const nameFor = (s, kind, key) =>
-  (key !== undefined && nameOf(s.seed, key, kind, societyOf(chainFor(s, key)))) || labelOf(kind);
+// What a thing is called (plans/item-names.md): [Adjective] [Noun]. The noun
+// is its society's, from its own address; the adjective is the best thing
+// THIS Worker can read about it, so the name improves as they learn. Someone
+// notable's, once appraised, is "Meg's Sabre". Kinds with no noun for their
+// society, Company issue and furniture keep their plain label, in Title Case.
+export function nameFor(s, kind, key) {
+  const label = labelOf(kind), plain = /[.]/.test(label) ? label : title(label);
+  if (key === undefined) return plain;
+  if (String(key).startsWith('issue:')) return /[.]/.test(label) ? label : `Issue ${plain}`;
+  const noun = nounOf(s.seed, key, kind, societyOf(chainFor(s, key)));
+  if (!noun) return plain;
+  const owner = notableOwner(s, key);
+  return owner ? `${owner}\u2019s ${noun}` : `${adjectiveOf(readOf(s, key))} ${noun}`;
+}
+
+// The singular few: appraised, and its lead is someone notable.
+function notableOwner(s, key) {
+  if (!s.known.includes(key)) return null;
+  const lead = leadFor(s, key);
+  return lead && lead.actor.notable ? lead.actor.name : null;
+}
+
+// The colour a name is drawn in: the worth band this Worker can see.
+//   plain     issue, furniture, a kind with no noun
+//   unread    origin not yet read
+//   crude · made · green · blue · violet    by society, once read
+//   sigil     a sigil read: gold
+//   named     someone notable's: the rarest
+export function nameTier(s, kind, key) {
+  if (key === undefined || String(key).startsWith('issue:')) return 'plain';
+  const society = societyOf(chainFor(s, key));
+  if (!nounOf(s.seed, key, kind, society)) return 'plain';
+  if (notableOwner(s, key)) return 'named';
+  const v = readOf(s, key);
+  if (v.mark.state === 'read') return 'sigil';
+  if (v.origin.state !== 'read') return 'unread';
+  return { scrapper: 'crude', bandit: 'crude', free: 'made', aurelion: 'green', empire: 'blue', outer: 'blue',
+           depths: 'violet', unrecorded: 'violet' }[society] || 'made';
+}
 
 // --- the base layer, as THIS character reads it ------------------------------
 // Three axes, three readers, four mark states. Nothing stored: `known` is the
@@ -42,6 +76,11 @@ export const nameFor = (s, kind, key) =>
 // `full` is what the old `assessed` meant: every axis read, so the price is
 // the real one rather than an estimate from what can be seen.
 export function viewOf(s, key, kind) {
+  return { ...readOf(s, key), name: kind ? nameFor(s, kind, key) : null };
+}
+
+// What THIS character can read of a thing: the shared half of viewOf and nameFor.
+function readOf(s, key) {
   const chain = chainFor(s, key);
   const known = s.known.includes(key);
   const st = s.stats || {};
@@ -66,7 +105,7 @@ export function viewOf(s, key, kind) {
                                            legible: known || (st.swift || 0) >= w.tier }));
 
   const full = known || (mark.state !== 'unread' && originRead && wear.every((w) => w.legible));
-  return { name: kind ? nameFor(s, kind, key) : null, mark, origin, wear, full, society, known };
+  return { mark, origin, wear, full, society, known };
 }
 
 // Every axis read, by stat or by fee. The price shown is then the true one.

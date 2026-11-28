@@ -7,7 +7,7 @@ import { chainOf, marksOf, readMarks, worthMultiplier, describe, evidenceFor, AC
          possessionsOf, resolvedActors, occupantOf, homeOf, isResolved, actorOf,
          leadOf, RESOLVED, POOL,
          SOCIETY, SIGILS, WEAR, societyOf, markState, wearOf, worthOf, housesOf } from '../core/provenance.js';
-import { NAME_POOLS, nameOf, allNames } from '../core/names.js';
+import { NOUN_POOLS, nounOf, allNouns, SOCIETY_ADJ, WEAR_ADJ, COARSE_ADJ, MAX_NAME, title } from '../core/names.js';
 import { contentsOf, floorPlan, floorCount, ERAS, eraFor, absDepth } from '../core/gen.js';
 import { isPortable, valueOf } from '../core/items.js';
 import { createState } from '../sim/state.js';
@@ -189,7 +189,7 @@ const eraAt = (floor) => ERAS.indexOf(eraFor(absDepth(floor)));
       }
       if (mk.state === 'effaced' && !c.some((ev) => ev.act === 'defaced')) effacedWithoutDeface++;
       for (const w of wearOf(c)) wears.add(w.cat);
-      const nm = nameOf(SEED, key, 'urn', soc);
+      const nm = nounOf(SEED, key, 'urn', soc);
       if (nm) names.add(`${soc}|${nm}`);
     }
   ok('every society can occur', Object.keys(SOCIETY).every((k) => socs.has(k)),
@@ -216,7 +216,7 @@ const eraAt = (floor) => ERAS.indexOf(eraFor(absDepth(floor)));
   const a = chainOf(SEED, '0:2:1:3', 1, 3), b = chainOf(SEED, '0:2:1:3', 1, 3);
   ok('mark, origin and wear are pure',
      JSON.stringify([markState(a), societyOf(a), wearOf(a)]) === JSON.stringify([markState(b), societyOf(b), wearOf(b)]));
-  ok('and so is the name', nameOf(SEED, '0:2:1:3', 'urn', societyOf(a)) === nameOf(SEED, '0:2:1:3', 'urn', societyOf(b)));
+  ok('and so is the noun', nounOf(SEED, '0:2:1:3', 'urn', societyOf(a)) === nounOf(SEED, '0:2:1:3', 'urn', societyOf(b)));
 
   // Every house declares a society the table knows, and every sigil a house.
   const houses = [0, 1, 2, 3].flatMap((e) => housesOf(e));
@@ -225,53 +225,75 @@ const eraAt = (floor) => ERAS.indexOf(eraFor(absDepth(floor)));
   ok('the Red Hand are bandits', houses.filter((h) => /Red Hand/.test(h.name)).every((h) => h.society === 'bandit'));
 }
 
-// --- names ------------------------------------------------------------------
+// --- names: [Adjective] [Noun] (plans/item-names.md) ----------------------------------
 {
-  // Every written name must be reachable, or it is dead content that looks
+  // Every written noun must be reachable, or it is dead content that looks
   // exactly like working content.
   const reached = new Set();
   for (let f = 0; f < 12; f++)
     for (let i = 0; i < 400; i++) {
       const key = `0:${f}:${i % 6}:${i}`;
-      const era = eraAt(f);
-      const soc = societyOf(chainOf(SEED, key, era, absDepth(f)));
-      for (const kind of Object.keys(NAME_POOLS[soc] || {})) {
-        const nm = nameOf(SEED, key, kind, soc);
+      const soc = societyOf(chainOf(SEED, key, eraAt(f), absDepth(f)));
+      for (const kind of Object.keys(NOUN_POOLS[soc] || {})) {
+        const nm = nounOf(SEED, key, kind, soc);
         if (nm) reached.add(`${soc}|${kind}|${nm}`);
       }
     }
-  const dead = allNames().filter((x) => !reached.has(`${x.society}|${x.kind}|${x.name}`));
-  ok('every written name is reachable', dead.length === 0,
-     dead.length ? dead.slice(0, 4).map((x) => `${x.society}/${x.kind}: ${x.name}`).join('; ') : `${reached.size} names`);
+  const dead = allNouns().filter((x) => !reached.has(`${x.society}|${x.kind}|${x.noun}`));
+  ok('every written noun is reachable', dead.length === 0,
+     dead.length ? dead.slice(0, 4).map((x) => `${x.society}/${x.kind}: ${x.noun}`).join('; ') : `${reached.size} nouns`);
 
-  // A name never leaks another society's pool.
+  // A noun never leaks another society's pool, and never names a society: the
+  // name told a Lore-0 Worker the origin, the biggest number in the price.
   let leaks = 0, checked = 0;
   for (let f = 0; f < 10; f++)
     for (let i = 0; i < 200; i++) {
       const key = `0:${f}:${i % 6}:${i}`;
       const soc = societyOf(chainOf(SEED, key, eraAt(f), absDepth(f)));
       for (const kind of ['sword', 'urn', 'trinket', 'bones']) {
-        const nm = nameOf(SEED, key, kind, soc);
+        const nm = nounOf(SEED, key, kind, soc);
         if (!nm) continue;
         checked++;
-        if (!NAME_POOLS[soc][kind].includes(nm)) leaks++;
+        if (!NOUN_POOLS[soc][kind].includes(nm)) leaks++;
       }
     }
-  ok('a name is always from its own society', leaks === 0, `${checked} checked`);
+  ok('a noun is always from its own society', leaks === 0, `${checked} checked`);
+  const tells = [...Object.values(SOCIETY_ADJ), ...Object.values(SOCIETY).map((x) => x.label)].map((w) => w.toLowerCase());
+  const telling = allNouns().filter((x) => tells.some((w) => x.noun.toLowerCase().includes(w)));
+  ok('no noun names a society', telling.length === 0, telling.map((x) => x.noun).join(', ') || `${allNouns().length} nouns`);
+  ok('every society, wear and coarse class has its adjective',
+     Object.keys(SOCIETY).every((k) => SOCIETY_ADJ[k]) && Object.keys(WEAR).every((k) => WEAR_ADJ.some(([c]) => c === k))
+     && ['crude', 'made', 'alien'].every((k) => COARSE_ADJ[k]));
 
-  // And things the world actually places are named on the glass.
+  // The form, on every name the world places, at every stage of reading.
   const s = createState(SEED);
-  let placed = 0, generic = 0;
-  for (let f = 0; f < floorCount(SEED, 0); f++)
-    for (const r of floorPlan(SEED, 0, f).cells)
-      for (const c of contentsOf(SEED, 0, f, r)) {
-        if (!isPortable(c.kind)) continue;
-        placed++;
-        s.floor = f; s.room = r;
-        if (nameFor(s, c.kind, keyOf(s, c.slot)) === c.kind) generic++;
-      }
-  ok('most portable things lying in the world have a real name', generic < placed * 0.25,
-     `${placed - generic}/${placed} named`);
+  let placed = 0, generic = 0, bad = [], leaked = 0;
+  const stages = [{ lore: 0, insight: 0, swift: 0 }, { lore: 1, insight: 1, swift: 1 }, { lore: 3, insight: 3, swift: 3 }];
+  for (let site = 0; site < 3; site++)
+    for (let f = 0; f < floorCount(SEED, site); f++)
+      for (const r of floorPlan(SEED, site, f).cells)
+        for (const c of contentsOf(SEED, site, f, r)) {
+          if (!isPortable(c.kind)) continue;
+          s.site = site; s.floor = f; s.room = r;
+          const key = keyOf(s, c.slot);
+          placed++;
+          for (const [n, st] of stages.entries()) for (const known of [[], [key]]) {
+            s.stats = { ...s.stats, ...st }; s.known = known;
+            const nm = nameFor(s, c.kind, key);
+            if (n === 1 && !known.length && nm === title(c.kind)) generic++;
+            const words = nm.split(' ');
+            if (nm.length > MAX_NAME || words.length > 2 || words.some((w) => !/^[A-Z]/.test(w))) bad.push(nm);
+            // Lore 0 and not appraised: the origin is unread, so no society may show.
+            if (n === 0 && !known.length && Object.values(SOCIETY_ADJ).includes(words[0])) leaked++;
+          }
+        }
+  ok('every name is [Adjective] [Noun]: Title Case, two words, at most 20 characters', bad.length === 0,
+     bad.length ? [...new Set(bad)].slice(0, 4).join(' | ') : `${placed} things at six stages of reading`);
+  ok('no unread origin ever shows in a name', leaked === 0, `${leaked} leaked`);
+  ok('most portable things lying in the world have a real name', generic < placed * 0.25, `${placed - generic}/${placed} named`);
+  s.stats = { lore: 0, insight: 0, swift: 0 }; s.known = [];
+  ok('Company issue keeps a plain name', nameFor(s, 'sword', 'issue:0:0:0') === 'Issue Sword' && nameFor(s, 'bcap', 'issue:0:0:1') === 'B.Cap',
+     `${nameFor(s, 'sword', 'issue:0:0:0')}, ${nameFor(s, 'bcap', 'issue:0:0:1')}`);
 }
 
 // --- perception, by axis ------------------------------------------------------

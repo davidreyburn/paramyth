@@ -399,7 +399,7 @@ function openGround() {
     enterRoom(s); s.foes = [];
     ok('your remains lie in the room, as a container', thingsIn(s, s.site, s.floor, s.room).some((t) => t.kind === 'remains' && t.key === key && t.tile === r0.tile));
     ok('you can stand on them', !solidTile(0) && KIND.remains.solid === false);
-    ok('and the toast says what to do', prompt(s) && prompt(s).text === 'Open remains', prompt(s)?.text);
+    ok('and the toast says what to do', prompt(s) && prompt(s).text === 'Open Remains', prompt(s)?.text);
     step(s, setVerb(0, VERB.INTERACT, true), SYSTEMS);
     ok('opening them is the container screen', s.screen === 'container' && s.screenKey === key);
     const shown = containerItems(s, key);
