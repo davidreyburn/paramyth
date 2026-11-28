@@ -94,9 +94,15 @@ its iron tone. It changes the browser's icon too, deliberately: one sheet.
   title shortened, the title's rows taller; **6** a screen dims the room behind
   it (a palette row at 22%) instead of blacking it out; **7** the status line
   restored. **10** the Worker's cloak is filled (David).
-- Still open: **8** leads (later, David), **9** walk frames, **11** stations as
-  people, **12** moot for now (the browser is not the concern), **13** the dog,
-  **14** the map.
+- **9** walk frames: two per facing for the Worker with a one-pixel bob, a
+  stride for the dog (circling or dashing, each off its own beat), a step for
+  the Sentinel; **11** the quartermaster and the appraiser drawn as people;
+  **14** the floor map on Select, which pauses the world: this floor's rooms,
+  those you have been in drawn from their walls with their stairs, the rest a
+  question, leads starred. The Brick remembers the rooms you have seen, beside
+  each save (`paramyth.slot.N.seen.json`).
+- Still open: **8** leads (later, David), **12** moot for now (the browser is
+  not the concern), **13** the dog.
 
 ## Order
 

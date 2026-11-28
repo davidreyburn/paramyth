@@ -7,7 +7,7 @@
 // both. What differs is only how a tinted cell is made: here a cell is stored
 // once as light/dark/clear and given two colour numbers when it is drawn.
 
-import { roomTiles, floorCount, FIELD_CAMP, COLS, ROWS, TILE, T } from '../core/gen.js';
+import { roomTiles, floorCount, floorPlan, fieldPlan, GW, FIELD_CAMP, COLS, ROWS, TILE, T } from '../core/gen.js';
 import { UNITS, surface, MAX_HP, saying, px, lampVec, friendly, swingPhase, dodgePhase, dodgeTable, FADE_TICKS, POP_TICKS, REMAINS_FADE } from '../sim/state.js';
 import { FOE } from '../core/foes.js';
 import { blastOf } from '../core/items.js';
@@ -20,7 +20,7 @@ import { visible, gridOf, containerItems, roomView } from '../sim/room.js';
 import { campStations } from '../core/camp.js';
 import { prompt } from '../sim/prompt.js';
 import { hitBox, carriedBulk, tier, PACK_COLS, PACK_ROWS, CONT_COLS, CONT_ROWS, STASH_COLS, STASH_ROWS, BULK_BUDGET, STASH_SLOTS } from '../sim/carry.js';
-import { itemValue, viewOf, leadFor, placeLabel, atPlace, nameFor, APPRAISAL_FEE } from '../sim/record.js';
+import { itemValue, viewOf, leadFor, placeLabel, atPlace, nameFor, APPRAISAL_FEE, leads, placeHere } from '../sim/record.js';
 import { SLOTS, bulkOf } from '../core/items.js';
 
 export const HUD = 16;                       // world pixels above the room: 48 on the panel
@@ -30,10 +30,20 @@ const rgb = (h) => parseInt(h.slice(1), 16);
 
 // The draft actors, until they join a sheet: ids 0..4 in the host's store.
 const ACTOR = { down: 0, up: 1, right: 2, dog: 3, sentinel: 4 };
+// Walk frames (cells 5..12 of the drafts): two per facing for the Worker, a
+// stride for the dog, a step for the Sentinel. Alternated every 8 ticks, as
+// render/canvas.js steps a sprite's walk.
+const WALK = { [ACTOR.down]: [5, 6], [ACTOR.up]: [7, 8], [ACTOR.right]: [9, 10], [ACTOR.dog]: [11, ACTOR.dog], [ACTOR.sentinel]: [12, ACTOR.sentinel] };
 const ACTOR_TONE = {
   worker: { light: '#e5cba6', dark: '#2b2521' },
   dog: { light: '#c2836b', dark: '#3a1d14' },
   sentinel: { light: '#8a9472', dark: '#242822' },
+};
+// The camp's keepers, drawn as people (drafts 13 and 14); the stash stays the
+// pack's gold chest. Their tones are their own, like timber and glaze.
+const KEEPER = {
+  quartermaster: { id: 13, tone: { light: '#cbb48a', dark: '#3d3425' } },
+  appraiser: { id: 14, tone: { light: '#a8b49a', dark: '#30382b' } },
 };
 const FIRST_CELL = 16;
 
@@ -151,9 +161,14 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     }
     if (surface(s) && s.room === FIELD_CAMP && pack && pack.stations)
       for (const st of campStations()) {
+        const tx = st.tile % COLS, ty = (st.tile / COLS) | 0;
+        const keeper = KEEPER[st.kind];
+        if (keeper && actors[keeper.id]) {
+          host.blit(keeper.id, tx * TILE, HUD + ty * TILE, 0, colour(keeper.tone.light), colour(keeper.tone.dark));
+          continue;
+        }
         const def = pack.stations[st.kind];
         if (!def) continue;
-        const tx = st.tile % COLS, ty = (st.tile / COLS) | 0;
         const [sheet, gx, gy] = variantFor(def.cells, tx, ty);
         cell(sheet, gx, gy, def.tone || tone, tx * TILE, HUD + ty * TILE);
       }
@@ -226,7 +241,13 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
         for (let d = 8; d < n; d += 6) dot(x0 + Math.round(((x1 - x0) * d) / n), HUD + y0 + Math.round(((y1 - y0) * d) / n), P.lanternDeep);
       }
       const facingLeft = dash ? f.aimX < f.x : s.x < f.x;
-      stand(ACTOR[k], x, y, w, hh, facingLeft, { light, dark: ACTOR_TONE[k].dark });
+      // Moving modes stride, each foe off its own beat so a pack does not march.
+      let id = ACTOR[k];
+      if ((f.mode === 'circle' || dash) && WALK[id]) {
+        let beat = 0; for (const ch of String(f.id)) beat = (beat * 31 + ch.charCodeAt(0)) >>> 0;
+        id = WALK[id][((s.tick >> (dash ? 2 : 3)) + beat) & 1];
+      }
+      stand(id, x, y, w, hh, facingLeft, { light, dark: ACTOR_TONE[k].dark });
     }
   }
 
@@ -291,9 +312,10 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
           dot(Math.round(px(s.x) - (ux * along) / 256 + (uy * side) / 256), HUD + Math.round(px(s.y) - (uy * along) / 256 - (ux * side) / 256), P.parchment);
       }
     }
-    let w = 20, hh = 20;
+    let w = 20, hh = 20, body = id, bob = 0;
     if (phase === 'roll') { const alongX = Math.abs(s.dodge.dx) >= Math.abs(s.dodge.dy); w = alongX ? 27 : 16; hh = alongX ? 16 : 27; }
-    stand(id, x, y, w, hh, flip, ACTOR_TONE.worker);
+    else if (s.moving && WALK[id]) { const step = (s.tick >> 3) & 1; body = WALK[id][step]; bob = step; }
+    stand(body, x, y - bob, w, hh, flip, ACTOR_TONE.worker);
   }
 
   // Arriving on a floor: the room resolves out of black through the dither.
@@ -329,7 +351,9 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
   }
 
   // Draw a frame into the host's canvas. `hud(fill)` draws the band.
-  function draw(s, hud) {
+  // opts: { hud } for a test band, or { map: Set of places seen } for the map.
+  function draw(s, opts = {}) {
+    const hud = typeof opts === 'function' ? opts : opts.hud;
     const era = roomTiles(s.seed, s.site, s.floor, s.room).era;
     const tone = TONES[era.name] || TONES.Recent;
     const key = roomKey(s);
@@ -350,6 +374,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     host.fill(0, 0, W, HUD, 0);
     if (hud) hud((x0, y0, w, h, hex) => host.fill(x0, y0, w, h, ui(hex)));
     else if (fonts) band(s, era);
+    if (fonts && opts.map) { floorMap(s, opts.map); host.lamp(2, 0, 0, 0, 0, 0, 0, 0, 0, HUD); return; }
     if (fonts) { toast(s); screen(s, tone); }
     lamp(s);
   }
@@ -525,6 +550,57 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     sayMid('status', yy + lh * 2 + 8, 'Insight reads the mark, Lore the origin,', C.faint);
     sayMid('status', yy + lh * 3 + 8, 'Swift the wear. None moves yet.', C.faint);
     sayMid('label', H - fonts.label.h - 10, 'Select pack \u00b7 B close', C.dim);
+  }
+
+  // The floor map (Select): this floor's rooms on their grid. A room you have
+  // been in is a miniature of its walls with its stairs marked; one you have
+  // not is an outline and a question; yours is lit, with you on it; a room a
+  // lead of yours points to is starred. The room behind is dimmed, as for a screen.
+  function floorMap(s, seen) {
+    const plan = s.floor < 0 ? fieldPlan(s.seed, s.site) : floorPlan(s.seed, s.site, s.floor);
+    const K = 3, RW = COLS * K, RH = ROWS * K, GAP = 12;
+    const rows = Math.max(...plan.cells.map((c) => (c / GW) | 0)) + 1;
+    const mw = GW * RW + (GW - 1) * GAP, mh = rows * RH + (rows - 1) * GAP;
+    const x0 = (W - mw) >> 1, y0 = HUD + 20 + ((H - HUD - 40 - mh) >> 1);
+    const at = (c) => [x0 + (c % GW) * (RW + GAP), y0 + ((c / GW) | 0) * (RH + GAP)];
+    const here = s.room, wanted = new Set(leads(s).map((l) => l.place));
+    const seenHere = (c) => c === here || seen.has(`${s.site}:${s.floor}:${c}`);
+    box(x0 - 8, y0 - 8, mw + 16, mh + 16, C.panel, C.rule);
+    // Doorways between rooms either side of which you have been.
+    for (const [a, b, axis] of plan.links) {
+      if (!seenHere(a) && !seenHere(b)) continue;
+      const [ax, ay] = at(a);
+      if (axis === 'h') host.fill(ax + RW, ay + (RH >> 1) - 2, GAP, 4, ui(C.dim));
+      else host.fill(ax + (RW >> 1) - 2, ay + RH, 4, GAP, ui(C.dim));
+    }
+    for (const c of plan.cells) {
+      const [x, y] = at(c), mine = c === here;
+      if (seenHere(c)) {
+        const g = roomTiles(s.seed, s.site, s.floor, c).grid;
+        host.fill(x, y, RW, RH, ui('#16130f'));
+        for (let i = 0; i < g.length; i++) {
+          const t = g[i], hex = t === T.STAIR_D ? P.ember : t === T.STAIR_U ? P.parchment
+                              : t === T.WALL ? '#5a534c' : t === T.RUBBLE || t === T.SARC ? '#3a342e' : null;
+          if (hex) host.fill(x + (i % COLS) * K, y + ((i / COLS) | 0) * K, K, K, ui(hex));
+        }
+      } else {
+        host.fill(x, y, RW, RH, ui('#0c0b09'));
+        sayMid('body', y + ((RH - fonts.body.h) >> 1), '?', C.faint, x + (RW >> 1));
+      }
+      const edge = mine ? C.lamp : C.edge;
+      host.fill(x, y, RW, 1, ui(edge)); host.fill(x, y + RH - 1, RW, 1, ui(edge));
+      host.fill(x, y, 1, RH, ui(edge)); host.fill(x + RW - 1, y, 1, RH, ui(edge));
+      if (wanted.has(`${s.site}:${s.floor}:${c}`)) say('status', x + RW - fonts.status.w - 1, y + 1, '*', C.lamp);
+      if (s.floor < 0 && c === FIELD_CAMP) sayMid('label', y + RH - fonts.label.h - 1, 'camp', C.dim, x + (RW >> 1));
+      if (mine) {
+        const px_ = x + Math.round(px(s.x) * K / TILE), py_ = y + Math.round(px(s.y) * K / TILE);
+        host.fill(px_ - 2, py_ - 2, 5, 5, ui('#000000')); host.fill(px_ - 1, py_ - 1, 3, 3, ui(C.text));
+      }
+    }
+    const era = roomTiles(s.seed, s.site, s.floor, s.room).era;
+    const title = s.floor < 0 ? `THE FIELD · site ${s.site}` : `${era.name.toUpperCase()} · floor ${s.floor + 1} of ${floorCount(s.seed, s.site)}`;
+    sayMid('body', HUD + 6, title, C.text);
+    sayMid('label', H - fonts.label.h - 6, 'stairs: orange down, pale up · * a lead · B close', C.dim);
   }
 
   // The front door: three saves, or a fresh world in an empty one.

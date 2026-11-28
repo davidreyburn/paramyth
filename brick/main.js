@@ -16,6 +16,7 @@ import { VERB, hasVerb } from '../sim/frame.js';
 import { listSlots, writeSlot, clearSlot, restore, freshSeed, checkpoint, compatible, useStore } from '../app/save.js';
 import { createBrickRenderer, readCells, readActors, W, H } from '../render/brick.js';
 import { VERSION } from '../core/version.js';
+import { placeHere } from '../sim/record.js';
 
 const SYSTEMS = [combat];
 const HERE = import.meta.url.replace(/^file:\/\//, '').replace(/[^/]*$/, '');
@@ -75,13 +76,27 @@ const { w: SW, h: SH } = host.size();
 const X0 = (SW - W * 3) >> 1, Y0 = (SH - H * 3) >> 1;
 
 let mode = 'title', slot = -1, state = null, lastSaved = '';
+
+// The rooms you have been in, for the map: the Brick's own memory, kept
+// beside the save (the simulation does not track it, and the browser has no map).
+const seenFile = (n) => file(`paramyth.slot.${n}.seen`);
+let seen = new Set(), seenSaved = 0, mapOpen = false;
+function loadSeen(n) {
+  seen = new Set();
+  try { const raw = host.readFile(seenFile(n)); if (raw) seen = new Set(JSON.parse(raw)); } catch {}
+  seenSaved = seen.size;
+}
+function saveSeen() {
+  if (slot < 0 || seen.size === seenSaved) return;
+  if (host.writeFile(seenFile(slot), JSON.stringify([...seen]))) seenSaved = seen.size;
+}
 const title = { cur: 0, confirm: -1, note: '', slots: listSlots(), last: 0 };
 
 function save(why) {
   if (mode !== 'game' || slot < 0) return;
   const now = checkpoint(state);
   if (why !== 'exit' && now === lastSaved) return;
-  if (writeSlot(slot, state)) { lastSaved = now; if (why) say(`saved slot ${slot + 1}: ${why}`); }
+  if (writeSlot(slot, state)) { lastSaved = now; saveSeen(); if (why) say(`saved slot ${slot + 1}: ${why}`); }
   else say(`could not save slot ${slot + 1} (${why || 'checkpoint'})`);
 }
 
@@ -90,6 +105,7 @@ function begin(n) {
   const sv = title.slots[n].save;
   state = compatible(sv) ? restore(sv) : createState(freshSeed(n));
   lastSaved = checkpoint(state);
+  loadSeen(n); seen.add(placeHere(state)); mapOpen = false;
   mode = 'game';
   say(`slot ${n + 1}: ${compatible(sv) ? 'restored' : 'a new world'}, seed ${state.seed.toString(16)}`);
 }
@@ -103,7 +119,7 @@ function titleStep(frame) {
   if (press(VERB.ATTACK)) {
     if (!title.slots[title.cur].save) title.note = 'that slot is already empty';
     else if (title.confirm === title.cur) {
-      clearSlot(title.cur); title.slots = listSlots(); title.confirm = -1; title.note = `slot ${title.cur + 1} deleted`;
+      clearSlot(title.cur); host.removeFile(seenFile(title.cur)); title.slots = listSlots(); title.confirm = -1; title.note = `slot ${title.cur + 1} deleted`;
     } else { title.confirm = title.cur; title.note = ''; }
   } else if (press(VERB.INTERACT)) {
     if (title.slots[title.cur].bad) title.note = 'that save is from another version — delete it to reuse the slot';
@@ -113,6 +129,7 @@ function titleStep(frame) {
 }
 
 const TICK = 1000 / 60, FRAME = 1000 / 30, QUIT_HOLD = 1000;
+let lastFrame = 0, masked = 0;
 let last = host.now(), acc = 0, nextFrame = last, startHeld = -1, why = '', cpu0 = host.cpu(), t0 = last, frames = 0;
 
 for (;;) {
@@ -132,7 +149,19 @@ for (;;) {
   while (acc >= TICK && n < 5) {
     const f = toFrame(raw);
     if (mode === 'title') titleStep(f);
-    else step(state, f, SYSTEMS);
+    else if (mapOpen) {
+      // The map pauses the world. B, Select or Start closes it.
+      const rose = f & ~lastFrame;
+      if (rose & ((1 << VERB.CANCEL) | (1 << VERB.MAP) | (1 << VERB.INVENTORY))) { mapOpen = false; masked = f; }
+    } else if (!state.screen && (f & ~lastFrame & (1 << VERB.MAP))) mapOpen = true;
+    else {
+      // The button that closed the map is still down: the game must not see it
+      // arrive (B would dodge). It is masked until it is let go.
+      masked &= f;
+      step(state, f & ~masked, SYSTEMS);
+      seen.add(placeHere(state));
+    }
+    lastFrame = f;
     acc -= TICK; n++;
   }
   if (acc > TICK * 5) acc = 0;
@@ -141,7 +170,7 @@ for (;;) {
   if (now >= nextFrame - 2) {
     nextFrame = Math.max(nextFrame + FRAME, now - FRAME);
     if (mode === 'title') r.title(title);
-    else r.draw(state);
+    else r.draw(state, mapOpen ? { map: seen } : {});
     host.show(2, X0, Y0, 3);
     frames++;
   }
