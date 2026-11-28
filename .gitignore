@@ -27,3 +27,6 @@ hypernet-*.md
 
 # The Brick host's build output: rebuilt by brick/build/build.sh, never committed.
 brick/out/
+
+# Desktop runs of the Brick build keep their saves here.
+.saves/

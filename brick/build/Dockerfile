@@ -4,5 +4,6 @@
 FROM debian:bookworm-slim
 RUN dpkg --add-architecture arm64 && apt-get update && apt-get install -y --no-install-recommends \
       gcc-aarch64-linux-gnu make cmake git ca-certificates libsdl2-dev:arm64 \
+      python3 python3-pil fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src

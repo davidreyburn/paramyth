@@ -21,11 +21,15 @@ export const SCHEMA = 1;
 
 const KEY = (n) => `paramyth.slot.${n}`;
 
-const store = {
+let store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
   del(k) { try { localStorage.removeItem(k); } catch {} },
 };
+
+// Another host keeps saves elsewhere (the Brick: files, see brick/main.js).
+// The same three verbs, the same promise: never throw, report failure.
+export const useStore = (s) => { store = s; };
 
 export function readSlot(n) {
   const raw = store.get(KEY(n));

@@ -22,6 +22,8 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <linux/fb.h>
+#include <sys/stat.h>
+#include <errno.h>
 #include <SDL2/SDL.h>
 #include "quickjs.h"
 #include "quickjs-libc.h"
@@ -169,6 +171,51 @@ static JSValue h_readBytes(JSContext *ctx, JSValueConst this_val, int argc, JSVa
   return ab;
 }
 
+// writeFile(path, text) -> true if it is safely on the card. Written beside
+// the target, fsync'd, then renamed over it, so a power cut leaves either the
+// old file or the new one, never half of either. Parent directories are made.
+static JSValue h_writeFile(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  const char *path = JS_ToCString(ctx, argv[0]);
+  if (!path) return JS_EXCEPTION;
+  size_t n; const char *s = JS_ToCStringLen(ctx, &n, argv[1]);
+  if (!s) { JS_FreeCString(ctx, path); return JS_EXCEPTION; }
+  char dir[512], tmp[560];
+  snprintf(dir, sizeof dir, "%s", path);
+  for (char *q = dir + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(dir, 0755); *q = '/'; }
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  int ok = 0, fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd >= 0) {
+    size_t done = 0;
+    while (done < n) { ssize_t w = write(fd, s + done, n - done); if (w <= 0) break; done += w; }
+    ok = done == n && fsync(fd) == 0;
+    close(fd);
+    if (ok) ok = rename(tmp, path) == 0; else unlink(tmp);
+  }
+  JS_FreeCString(ctx, s); JS_FreeCString(ctx, path);
+  return JS_NewBool(ctx, ok);
+}
+
+// readFile(path) -> its text, or null if there is none. Unlike readText it
+// does not throw: a missing save is an empty slot, not an error.
+static JSValue h_readFile(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  const char *path = JS_ToCString(ctx, argv[0]);
+  if (!path) return JS_EXCEPTION;
+  size_t n; uint8_t *b = js_load_file(ctx, &n, path);
+  JS_FreeCString(ctx, path);
+  if (!b) return JS_NULL;
+  JSValue v = JS_NewStringLen(ctx, (const char *)b, n);
+  js_free(ctx, b);
+  return v;
+}
+
+static JSValue h_removeFile(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  const char *path = JS_ToCString(ctx, argv[0]);
+  if (!path) return JS_EXCEPTION;
+  int ok = unlink(path) == 0 || errno == ENOENT;
+  JS_FreeCString(ctx, path);
+  return JS_NewBool(ctx, ok);
+}
+
 static JSValue h_log(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
   const char *s = JS_ToCString(ctx, argv[0]);
   if (!s) return JS_EXCEPTION;
@@ -192,6 +239,7 @@ static JSValue h_close(JSContext *ctx, JSValueConst this_val, int argc, JSValueC
 // choice of row per pixel made while scaling, not a pass of its own.
 
 #define BANDS 4
+#define UI_FIRST 192                          // colour numbers from here up are interface: never lit or darkened
 static uint8_t *cv, *bg; static int cw, chh;
 static uint32_t pal[BANDS][256];
 static const int band_level[BANDS] = { 256, 190, 120, 40 };   // /256, by the palette's bands
@@ -207,6 +255,80 @@ static JSValue h_canvas(JSContext *ctx, JSValueConst this_val, int argc, JSValue
   free(cv); cv = calloc((size_t)w * h, 1); free(bg); bg = calloc((size_t)w * h, 1); cw = w; chh = h;
   free(prev); prev = calloc((size_t)w * h, 4); free(prev_cv); prev_cv = calloc((size_t)w * h, 1); prev_ok = 0;
   return cv && bg && prev && prev_cv ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+}
+
+// --- text ---------------------------------------------------------------------------
+// Fonts are baked at build time (brick/build/bake-fonts.py): fixed-width cells
+// of 0/1 ink, one per codepoint, sorted. Text is drawn in one colour number.
+#define FONTS 8
+static struct { int w, h, base, n; uint32_t *cp; uint8_t *ink; } fonts[FONTS];
+
+static JSValue h_font(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t id; size_t n;
+  if (JS_ToInt32(ctx, &id, argv[0])) return JS_EXCEPTION;
+  uint8_t *b = JS_GetUint8Array(ctx, &n, argv[1]);
+  if (!b || id < 0 || id >= FONTS || n < 14 || memcmp(b, "PMF1", 4)) return JS_ThrowRangeError(ctx, "font");
+  int w = b[6] | b[7] << 8, h = b[8] | b[9] << 8, base = b[10] | b[11] << 8, cnt = b[12] | b[13] << 8;
+  if (n < 14 + (size_t)cnt * 4 + (size_t)cnt * w * h) return JS_ThrowRangeError(ctx, "font truncated");
+  free(fonts[id].cp); free(fonts[id].ink);
+  fonts[id].cp = malloc((size_t)cnt * 4); fonts[id].ink = malloc((size_t)cnt * w * h);
+  memcpy(fonts[id].cp, b + 14, (size_t)cnt * 4);
+  memcpy(fonts[id].ink, b + 14 + (size_t)cnt * 4, (size_t)cnt * w * h);
+  fonts[id].w = w; fonts[id].h = h; fonts[id].base = base; fonts[id].n = cnt;
+  JSValue o = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, o, "w", JS_NewInt32(ctx, w));
+  JS_SetPropertyStr(ctx, o, "h", JS_NewInt32(ctx, h));
+  JS_SetPropertyStr(ctx, o, "base", JS_NewInt32(ctx, base));
+  return o;
+}
+
+static int glyph_of(int id, uint32_t c) {
+  int lo = 0, hi = fonts[id].n - 1;
+  while (lo <= hi) { int m = (lo + hi) / 2; if (fonts[id].cp[m] == c) return m; if (fonts[id].cp[m] < c) lo = m + 1; else hi = m - 1; }
+  return c == '?' ? -1 : glyph_of(id, '?');
+}
+
+static uint32_t utf8_next(const char **s) {
+  const uint8_t *p = (const uint8_t *)*s; uint32_t c = *p++;
+  if (c >= 0xf0 && p[0] && p[1] && p[2]) { c = (c & 7) << 18 | (p[0] & 63) << 12 | (p[1] & 63) << 6 | (p[2] & 63); p += 3; }
+  else if (c >= 0xe0 && p[0] && p[1]) { c = (c & 15) << 12 | (p[0] & 63) << 6 | (p[1] & 63); p += 2; }
+  else if (c >= 0xc0 && p[0]) { c = (c & 31) << 6 | (p[0] & 63); p += 1; }
+  *s = (const char *)p;
+  return c;
+}
+
+// text(font, x, y, string, colour [, maxWidth]) -> width drawn, in pixels.
+// y is the top of the cell. Stops at maxWidth, ending in an ellipsis.
+static JSValue h_text(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t id, x, y, col, maxw = 1 << 30;
+  if (JS_ToInt32(ctx, &id, argv[0]) || JS_ToInt32(ctx, &x, argv[1]) || JS_ToInt32(ctx, &y, argv[2]) ||
+      JS_ToInt32(ctx, &col, argv[4])) return JS_EXCEPTION;
+  if (argc > 5 && !JS_IsUndefined(argv[5]) && JS_ToInt32(ctx, &maxw, argv[5])) return JS_EXCEPTION;
+  if (id < 0 || id >= FONTS || !fonts[id].n || !cv) return JS_ThrowRangeError(ctx, "no such font");
+  const char *str = JS_ToCString(ctx, argv[3]);
+  if (!str) return JS_EXCEPTION;
+  int w = fonts[id].w, h = fonts[id].h, x0 = x;
+  size_t len = 0; for (const char *q = str; *q; ) { utf8_next(&q); len++; }
+  int room = maxw / w, cut = (int)len > room;
+  const char *s = str;
+  for (int i = 0; *s && i < (cut ? room : (int)len); i++) {
+    uint32_t c = utf8_next(&s);
+    if (cut && i == room - 1) c = 0x2026;
+    int g = glyph_of(id, c);
+    if (g >= 0) {
+      const uint8_t *ink = fonts[id].ink + (size_t)g * w * h;
+      for (int yy = 0; yy < h; yy++) {
+        int py = y + yy; if (py < 0 || py >= chh) continue;
+        for (int xx = 0; xx < w; xx++) {
+          int px = x + xx; if (px < 0 || px >= cw) continue;
+          if (ink[yy * w + xx]) cv[(size_t)py * cw + px] = (uint8_t)col;
+        }
+      }
+    }
+    x += w;
+  }
+  JS_FreeCString(ctx, str);
+  return JS_NewInt32(ctx, x - x0);
 }
 
 // keep() copies the canvas aside; restore() copies it back. The room's tiles
@@ -226,7 +348,7 @@ static JSValue h_palette(JSContext *ctx, JSValueConst this_val, int argc, JSValu
   if (JS_ToInt32(ctx, &i, argv[0]) || JS_ToUint32(ctx, &c, argv[1])) return JS_EXCEPTION;
   if (i < 0 || i > 255) return JS_ThrowRangeError(ctx, "palette index");
   for (int b = 0; b < BANDS; b++) {
-    int k = band_level[b];
+    int k = i >= UI_FIRST ? 256 : band_level[b];        // interface colours ignore the lamp
     pal[b][i] = ((((c >> 16) & 255) * k >> 8) << 16) | ((((c >> 8) & 255) * k >> 8) << 8) | ((c & 255) * k >> 8);
   }
   return JS_UNDEFINED;
@@ -418,9 +540,14 @@ static const JSCFunctionListEntry host_funcs[] = {
   JS_CFUNC_DEF("cpu", 0, h_cpu),
   JS_CFUNC_DEF("readText", 1, h_readText),
   JS_CFUNC_DEF("readBytes", 1, h_readBytes),
+  JS_CFUNC_DEF("readFile", 1, h_readFile),
+  JS_CFUNC_DEF("writeFile", 2, h_writeFile),
+  JS_CFUNC_DEF("removeFile", 1, h_removeFile),
   JS_CFUNC_DEF("log", 1, h_log),
   JS_CFUNC_DEF("close", 0, h_close),
   JS_CFUNC_DEF("canvas", 2, h_canvas),
+  JS_CFUNC_DEF("font", 2, h_font),
+  JS_CFUNC_DEF("text", 6, h_text),
   JS_CFUNC_DEF("keep", 0, h_keep),
   JS_CFUNC_DEF("restore", 0, h_restore),
   JS_CFUNC_DEF("palette", 2, h_palette),

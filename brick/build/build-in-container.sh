@@ -16,4 +16,5 @@ aarch64-linux-gnu-gcc -O2 -march=armv8-a -Wall -D_GNU_SOURCE -DQJS_BUILD_LIBC \
   -o /work/out/paramyth /work/host/main.c /src/qjs/build/libqjs.a \
   -L/usr/lib/aarch64-linux-gnu -lSDL2 -lm -ldl -lpthread
 echo "$TAG" > /work/out/QJS_TAG
+python3 /work/build/bake-fonts.py /work/out/fonts
 aarch64-linux-gnu-objdump -T /work/out/paramyth | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
