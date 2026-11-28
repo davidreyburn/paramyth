@@ -95,7 +95,9 @@ still appear on grass where a monument breaks.
 - `T.BANK`, `T.OUTCROP`, `T.RUIN`, `T.FENCE`, appended; `breakable()` is
   rubble and outcrop only; a broken outcrop leaves grass.
 - The Field's edge is bank, its obstacles outcrop, its monuments and the
-  mausoleum's face ruin; the camp's `#` is fence.
+  mausoleum's face ruin. The camp was fenced for an hour; David wanted its
+  stone walls back, so `#` there is `WALL` again. `FENCE` and its art stay in
+  the pack, unused, for wherever a fence is wanted next.
 - `tools/gen-terrain.mjs` generates all four as connected sets
   (`terrain-20.txt`, the diffable source of truth's output, and `.png`).
 - An overlay's or a connected tile's `base` may be `GROUND`: grass on the

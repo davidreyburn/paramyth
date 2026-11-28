@@ -7,7 +7,7 @@
 // mouth is NOT here: nobody sleeps next to that (DJ, 2026-09-25). It stands
 // in a field room at least two rooms away; core/gen.js places it.
 //
-// Grid symbols: # palisade (a FENCE: the Company's) · . packed ground · , rubble
+// Grid symbols: # stone wall (David wanted stone back, 2026-11-28) · . packed ground · , rubble
 //               Q quartermaster · S stash · A appraiser
 
 import { COLS, ROWS, T, solidTile } from './grid.js';
@@ -30,7 +30,7 @@ const MAP = [
 export const STATION = { QUARTERMASTER: 'quartermaster', STASH: 'stash', APPRAISER: 'appraiser' };
 
 const CHAR = {
-  '#': T.FENCE, '.': T.FLOOR, ',': T.RUBBLE,
+  '#': T.WALL, '.': T.FLOOR, ',': T.RUBBLE,
   'Q': T.FLOOR, 'S': T.FLOOR, 'A': T.FLOOR,
 };
 const STATION_CHAR = { Q: STATION.QUARTERMASTER, S: STATION.STASH, A: STATION.APPRAISER };
