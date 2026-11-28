@@ -1,0 +1,398 @@
+// The Brick host: QuickJS-ng embedded, plus a small native module `brick:host`
+// that owns the screen and the pad. The game is JavaScript; this file is the
+// only thing that knows it is on a Brick.
+//
+//   paramyth <entry.js>      runs the entry as an ES module, then the job loop
+//
+// Rules from KNULLI-DEV-NOTES.md that shape it:
+//  - a window SURFACE at the panel's own size, written by hand; never
+//    SDL_Renderer (pygame.SCALED went through it and froze the device), and
+//    never a window smaller than the panel (mali leaves it at 0,0 over garbage);
+//  - the pad is read as a raw joystick, polled; no SDL_WaitEvent (fbdev has no
+//    native wait, so SDL spins at 1 ms);
+//  - SIGTERM from EmulationStation becomes SDL_QUIT, which pad() reports as -1
+//    so the game can save and leave on its own terms.
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <linux/fb.h>
+#include <SDL2/SDL.h>
+#include "quickjs.h"
+#include "quickjs-libc.h"
+
+#define countof(a) (sizeof(a) / sizeof((a)[0]))
+
+static SDL_Window *win;
+static SDL_Joystick *joy;
+static int quitting;
+static int fbfd = -1; static uint8_t *fbmem; static size_t fblen;
+static struct fb_var_screeninfo fbv; static struct fb_fix_screeninfo fbf;
+
+static double now_ms(void) {
+  struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+  return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
+// open() -> a line describing what was opened, for the log.
+static JSValue h_open(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  if (win) return JS_ThrowInternalError(ctx, "already open");
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK) < 0)
+    return JS_ThrowInternalError(ctx, "SDL_Init: %s", SDL_GetError());
+  SDL_DisplayMode dm = { 0 };
+  int w = 1024, h = 768;
+  if (SDL_GetDesktopDisplayMode(0, &dm) == 0 && dm.w > 0) { w = dm.w; h = dm.h; }
+  win = SDL_CreateWindow("Paramyth", 0, 0, w, h, SDL_WINDOW_FULLSCREEN);
+  if (!win) return JS_ThrowInternalError(ctx, "SDL_CreateWindow: %s", SDL_GetError());
+  SDL_ShowCursor(SDL_DISABLE);
+  SDL_Surface *s = SDL_GetWindowSurface(win);
+  if (!s) return JS_ThrowInternalError(ctx, "SDL_GetWindowSurface: %s", SDL_GetError());
+  SDL_FillRect(s, NULL, 0);
+  SDL_UpdateWindowSurface(win);
+  if (SDL_NumJoysticks() > 0) joy = SDL_JoystickOpen(0);
+  char line[256];
+  snprintf(line, sizeof line, "video %s, %dx%d %s (%d bpp), pad %s (%d buttons, %d hats)",
+           SDL_GetCurrentVideoDriver(), s->w, s->h, SDL_GetPixelFormatName(s->format->format),
+           s->format->BitsPerPixel, joy ? SDL_JoystickName(joy) : "none",
+           joy ? SDL_JoystickNumButtons(joy) : 0, joy ? SDL_JoystickNumHats(joy) : 0);
+  return JS_NewString(ctx, line);
+}
+
+static JSValue h_size(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  SDL_Surface *s = win ? SDL_GetWindowSurface(win) : NULL;
+  JSValue o = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, o, "w", JS_NewInt32(ctx, s ? s->w : 0));
+  JS_SetPropertyStr(ctx, o, "h", JS_NewInt32(ctx, s ? s->h : 0));
+  return o;
+}
+
+// present(pixels: Uint32Array 0xRRGGBB, w, h, x0, y0, scale)
+// Writes the canvas into the window surface at an exact integer scale and
+// shows it. 32-bit XRGB surfaces take the fast path (one scaled row built,
+// then copied `scale` times); anything else is converted per pixel.
+static JSValue h_present(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  if (!win) return JS_ThrowInternalError(ctx, "not open");
+  size_t off, len, bpe, abs;
+  JSValue ab = JS_GetTypedArrayBuffer(ctx, argv[0], &off, &len, &bpe);
+  if (JS_IsException(ab)) return ab;
+  uint8_t *buf = JS_GetArrayBuffer(ctx, &abs, ab);
+  JS_FreeValue(ctx, ab);
+  int32_t w, h, x0, y0, k;
+  if (JS_ToInt32(ctx, &w, argv[1]) || JS_ToInt32(ctx, &h, argv[2]) || JS_ToInt32(ctx, &x0, argv[3]) ||
+      JS_ToInt32(ctx, &y0, argv[4]) || JS_ToInt32(ctx, &k, argv[5])) return JS_EXCEPTION;
+  if (!buf || bpe != 4 || len < (size_t)w * h * 4 || k < 1) return JS_ThrowRangeError(ctx, "bad canvas");
+  const uint32_t *src = (const uint32_t *)(buf + off);
+  SDL_Surface *s = SDL_GetWindowSurface(win);
+  if (SDL_MUSTLOCK(s)) SDL_LockSurface(s);
+  const SDL_PixelFormat *f = s->format;
+  int fast = f->BytesPerPixel == 4 && f->Rmask == 0xff0000 && f->Gmask == 0xff00 && f->Bmask == 0xff;
+  for (int y = 0; y < h; y++) {
+    int dy = y0 + y * k;
+    if (dy < 0 || dy + k > s->h) continue;
+    uint8_t *row = (uint8_t *)s->pixels + (size_t)dy * s->pitch;
+    for (int x = 0; x < w; x++) {
+      int dx = x0 + x * k;
+      if (dx < 0 || dx + k > s->w) continue;
+      uint32_t c = src[y * w + x];
+      uint32_t p = fast ? c : SDL_MapRGB(f, (c >> 16) & 255, (c >> 8) & 255, c & 255);
+      for (int i = 0; i < k; i++) {
+        uint8_t *px = row + (size_t)(dx + i) * f->BytesPerPixel;
+        if (f->BytesPerPixel == 4) *(uint32_t *)px = p;
+        else if (f->BytesPerPixel == 2) *(uint16_t *)px = (uint16_t)p;
+        else memcpy(px, &p, f->BytesPerPixel);
+      }
+    }
+    int lo = x0 < 0 ? 0 : x0, hi = x0 + w * k > s->w ? s->w : x0 + w * k;
+    for (int i = 1; i < k; i++)
+      memcpy(row + (size_t)i * s->pitch + (size_t)lo * f->BytesPerPixel,
+             row + (size_t)lo * f->BytesPerPixel, (size_t)(hi - lo) * f->BytesPerPixel);
+  }
+  if (SDL_MUSTLOCK(s)) SDL_UnlockSurface(s);
+  SDL_UpdateWindowSurface(win);
+  return JS_UNDEFINED;
+}
+
+// pad() -> buttons in bits 0..23, the hat in bits 24..27 (SDL: up 1, right 2,
+// down 4, left 8), or -1 once a quit has been asked for (SIGTERM included).
+static JSValue h_pad(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  SDL_Event e;
+  while (SDL_PollEvent(&e)) if (e.type == SDL_QUIT) quitting = 1;
+  if (quitting) return JS_NewInt32(ctx, -1);
+  if (!joy) return JS_NewInt32(ctx, 0);
+  int32_t bits = 0, n = SDL_JoystickNumButtons(joy);
+  for (int i = 0; i < n && i < 24; i++) if (SDL_JoystickGetButton(joy, i)) bits |= 1 << i;
+  if (SDL_JoystickNumHats(joy) > 0) bits |= (SDL_JoystickGetHat(joy, 0) & 15) << 24;
+  return JS_NewInt32(ctx, bits);
+}
+
+static JSValue h_now(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  return JS_NewFloat64(ctx, now_ms());
+}
+
+static JSValue h_sleep(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  double ms;
+  if (JS_ToFloat64(ctx, &ms, argv[0])) return JS_EXCEPTION;
+  if (ms > 0) { struct timespec t = { (time_t)(ms / 1000), (long)((ms - (time_t)(ms / 1000) * 1000) * 1e6) }; nanosleep(&t, NULL); }
+  return JS_UNDEFINED;
+}
+
+// cpu() -> milliseconds of CPU this process has used, user + system.
+static JSValue h_cpu(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  struct timespec t; clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
+  return JS_NewFloat64(ctx, t.tv_sec * 1000.0 + t.tv_nsec / 1e6);
+}
+
+static JSValue h_readText(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  const char *path = JS_ToCString(ctx, argv[0]);
+  if (!path) return JS_EXCEPTION;
+  size_t n; uint8_t *b = js_load_file(ctx, &n, path);
+  if (!b) { JSValue e = JS_ThrowReferenceError(ctx, "cannot read %s", path); JS_FreeCString(ctx, path); return e; }
+  JS_FreeCString(ctx, path);
+  JSValue s = JS_NewStringLen(ctx, (const char *)b, n);
+  js_free(ctx, b);
+  return s;
+}
+
+static JSValue h_log(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  const char *s = JS_ToCString(ctx, argv[0]);
+  if (!s) return JS_EXCEPTION;
+  fprintf(stdout, "%s\n", s); fflush(stdout);
+  JS_FreeCString(ctx, s);
+  return JS_UNDEFINED;
+}
+
+static JSValue h_close(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  if (fbmem) { munmap(fbmem, fblen); fbmem = NULL; }
+  if (fbfd >= 0) { close(fbfd); fbfd = -1; }
+  if (joy) { SDL_JoystickClose(joy); joy = NULL; }
+  if (win) { SDL_DestroyWindow(win); win = NULL; }
+  SDL_Quit();
+  return JS_UNDEFINED;
+}
+
+// --- the indexed canvas ------------------------------------------------------
+// JS decides what to draw; these do the pixels. The canvas is 8-bit colour
+// numbers; the palette has four rows, one per lamp band, so lighting is a
+// choice of row per pixel made while scaling, not a pass of its own.
+
+#define BANDS 4
+static uint8_t *cv; static int cw, chh;
+static uint32_t pal[BANDS][256];
+static const int band_level[BANDS] = { 256, 190, 120, 40 };   // /256, by the palette's bands
+static uint8_t spr[64][400];
+static int lamp_on, lamp_x, lamp_y, lamp_top, lamp_r2[3];
+
+static JSValue h_canvas(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t w, h;
+  if (JS_ToInt32(ctx, &w, argv[0]) || JS_ToInt32(ctx, &h, argv[1])) return JS_EXCEPTION;
+  free(cv); cv = calloc((size_t)w * h, 1); cw = w; chh = h;
+  return cv ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+}
+
+// palette(index, 0xRRGGBB): sets the colour in every band, darkened per band.
+static JSValue h_palette(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t i; uint32_t c;
+  if (JS_ToInt32(ctx, &i, argv[0]) || JS_ToUint32(ctx, &c, argv[1])) return JS_EXCEPTION;
+  if (i < 0 || i > 255) return JS_ThrowRangeError(ctx, "palette index");
+  for (int b = 0; b < BANDS; b++) {
+    int k = band_level[b];
+    pal[b][i] = ((((c >> 16) & 255) * k >> 8) << 16) | ((((c >> 8) & 255) * k >> 8) << 8) | ((c & 255) * k >> 8);
+  }
+  return JS_UNDEFINED;
+}
+
+static JSValue h_fill(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t x, y, w, h, c;
+  if (JS_ToInt32(ctx, &x, argv[0]) || JS_ToInt32(ctx, &y, argv[1]) || JS_ToInt32(ctx, &w, argv[2]) ||
+      JS_ToInt32(ctx, &h, argv[3]) || JS_ToInt32(ctx, &c, argv[4])) return JS_EXCEPTION;
+  if (x < 0) { w += x; x = 0; } if (y < 0) { h += y; y = 0; }
+  if (x + w > cw) w = cw - x;
+  if (y + h > chh) h = chh - y;
+  for (int j = 0; j < h; j++) memset(cv + (size_t)(y + j) * cw + x, c, w > 0 ? w : 0);
+  return JS_UNDEFINED;
+}
+
+// sprite(id, Uint8Array(400)): 0 clear, 1 light, 2 dark.
+static JSValue h_sprite(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t id; size_t n;
+  if (JS_ToInt32(ctx, &id, argv[0])) return JS_EXCEPTION;
+  uint8_t *b = JS_GetUint8Array(ctx, &n, argv[1]);
+  if (!b || n < 400 || id < 0 || id >= 64) return JS_ThrowRangeError(ctx, "sprite");
+  memcpy(spr[id], b, 400);
+  return JS_UNDEFINED;
+}
+
+// blit(id, x, y, flip, light, dark)
+static JSValue h_blit(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t id, x0, y0, flip, li, dk;
+  if (JS_ToInt32(ctx, &id, argv[0]) || JS_ToInt32(ctx, &x0, argv[1]) || JS_ToInt32(ctx, &y0, argv[2]) ||
+      JS_ToInt32(ctx, &flip, argv[3]) || JS_ToInt32(ctx, &li, argv[4]) || JS_ToInt32(ctx, &dk, argv[5])) return JS_EXCEPTION;
+  if (id < 0 || id >= 64) return JS_ThrowRangeError(ctx, "sprite id");
+  for (int y = 0; y < 20; y++) {
+    int yy = y0 + y; if (yy < 0 || yy >= chh) continue;
+    for (int x = 0; x < 20; x++) {
+      int xx = x0 + x; if (xx < 0 || xx >= cw) continue;
+      uint8_t v = spr[id][y * 20 + (flip ? 19 - x : x)];
+      if (v) cv[(size_t)yy * cw + xx] = v == 1 ? li : dk;
+    }
+  }
+  return JS_UNDEFINED;
+}
+
+// lamp(on, cx, cy, radius, top): rows above `top` are never lit or darkened.
+static JSValue h_lamp(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t on, x, y, r, top;
+  if (JS_ToInt32(ctx, &on, argv[0]) || JS_ToInt32(ctx, &x, argv[1]) || JS_ToInt32(ctx, &y, argv[2]) ||
+      JS_ToInt32(ctx, &r, argv[3]) || JS_ToInt32(ctx, &top, argv[4])) return JS_EXCEPTION;
+  lamp_on = on; lamp_x = x; lamp_y = y; lamp_top = top;
+  const int pct[3] = { 52, 80, 100 };
+  for (int b = 0; b < 3; b++) { int rr = r * pct[b] / 100; lamp_r2[b] = rr * rr; }
+  return JS_UNDEFINED;
+}
+
+// Scale the canvas k times into a 32-bit XRGB destination, choosing each
+// pixel's palette row by its lamp band. One scaled row is built, then copied.
+static void write_scaled(uint8_t *dst, int pitch, int dw, int dh, int x0, int y0, int k) {
+  static uint32_t line[4096];
+  for (int y = 0; y < chh; y++) {
+    int dy = y0 + y * k;
+    if (dy < 0 || dy + k > dh) continue;
+    const uint8_t *src = cv + (size_t)y * cw;
+    int lit = lamp_on && y >= lamp_top, ddy = (y - lamp_y) * (y - lamp_y);
+    uint32_t *o = line;
+    for (int x = 0; x < cw; x++) {
+      int b = 0;
+      if (lit) { int d = (x - lamp_x) * (x - lamp_x) + ddy; b = d < lamp_r2[0] ? 0 : d < lamp_r2[1] ? 1 : d < lamp_r2[2] ? 2 : 3; }
+      uint32_t c = pal[b][src[x]];
+      for (int i = 0; i < k; i++) *o++ = c;
+    }
+    int lo = x0 < 0 ? -x0 : 0, n = cw * k - lo;
+    if (x0 + lo + n > dw) n = dw - x0 - lo;
+    if (n <= 0) continue;
+    for (int i = 0; i < k; i++) memcpy(dst + (size_t)(dy + i) * pitch + (size_t)(x0 + lo) * 4, line + lo, (size_t)n * 4);
+  }
+}
+
+// show(mode, x0, y0, k) -> { write, push } in ms.
+//   mode 0: the SDL window surface, then SDL_UpdateWindowSurface.
+//   mode 1: straight into the framebuffer page being shown (/dev/fb0, mmap).
+static JSValue h_show(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t mode, x0, y0, k;
+  if (JS_ToInt32(ctx, &mode, argv[0]) || JS_ToInt32(ctx, &x0, argv[1]) || JS_ToInt32(ctx, &y0, argv[2]) ||
+      JS_ToInt32(ctx, &k, argv[3])) return JS_EXCEPTION;
+  if (!cv || k < 1 || cw * k > 4096) return JS_ThrowRangeError(ctx, "no canvas");
+  double a = now_ms(), b, c;
+  if (mode == 1) {
+    if (fbfd < 0) {
+      fbfd = open("/dev/fb0", O_RDWR);
+      if (fbfd < 0 || ioctl(fbfd, FBIOGET_FSCREENINFO, &fbf) || ioctl(fbfd, FBIOGET_VSCREENINFO, &fbv))
+        return JS_ThrowInternalError(ctx, "fb0: cannot open or query");
+      if (fbv.bits_per_pixel != 32) return JS_ThrowInternalError(ctx, "fb0: %d bpp, not 32", fbv.bits_per_pixel);
+      fblen = fbf.smem_len;
+      fbmem = mmap(NULL, fblen, PROT_READ | PROT_WRITE, MAP_SHARED, fbfd, 0);
+      if (fbmem == MAP_FAILED) { fbmem = NULL; return JS_ThrowInternalError(ctx, "fb0: mmap failed"); }
+    }
+    ioctl(fbfd, FBIOGET_VSCREENINFO, &fbv);
+    size_t page = (size_t)fbv.yoffset * fbf.line_length;
+    if (page + (size_t)fbv.yres * fbf.line_length > fblen) page = 0;
+    write_scaled(fbmem + page, fbf.line_length, fbv.xres, fbv.yres, x0, y0, k);
+    b = now_ms(); c = b;
+  } else {
+    if (!win) return JS_ThrowInternalError(ctx, "not open");
+    SDL_Surface *s = SDL_GetWindowSurface(win);
+    if (s->format->BytesPerPixel != 4) return JS_ThrowInternalError(ctx, "surface is not 32-bit");
+    if (SDL_MUSTLOCK(s)) SDL_LockSurface(s);
+    write_scaled(s->pixels, s->pitch, s->w, s->h, x0, y0, k);
+    if (SDL_MUSTLOCK(s)) SDL_UnlockSurface(s);
+    b = now_ms();
+    SDL_UpdateWindowSurface(win);
+    c = now_ms();
+  }
+  JSValue o = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, o, "write", JS_NewFloat64(ctx, b - a));
+  JS_SetPropertyStr(ctx, o, "push", JS_NewFloat64(ctx, c - b));
+  return o;
+}
+
+static JSValue h_fbinfo(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  struct fb_var_screeninfo v; struct fb_fix_screeninfo f; char line[256];
+  int fd = open("/dev/fb0", O_RDONLY);
+  if (fd < 0 || ioctl(fd, FBIOGET_FSCREENINFO, &f) || ioctl(fd, FBIOGET_VSCREENINFO, &v)) { if (fd >= 0) close(fd); return JS_NewString(ctx, "fb0: unavailable"); }
+  close(fd);
+  snprintf(line, sizeof line, "fb0 %s: %ux%u virtual %ux%u, yoffset %u, %u bpp, line %u, smem %u, R@%u G@%u B@%u",
+           f.id, v.xres, v.yres, v.xres_virtual, v.yres_virtual, v.yoffset, v.bits_per_pixel, f.line_length, f.smem_len,
+           v.red.offset, v.green.offset, v.blue.offset);
+  return JS_NewString(ctx, line);
+}
+
+static const JSCFunctionListEntry host_funcs[] = {
+  JS_CFUNC_DEF("open", 0, h_open),
+  JS_CFUNC_DEF("size", 0, h_size),
+  JS_CFUNC_DEF("present", 6, h_present),
+  JS_CFUNC_DEF("pad", 0, h_pad),
+  JS_CFUNC_DEF("now", 0, h_now),
+  JS_CFUNC_DEF("sleep", 1, h_sleep),
+  JS_CFUNC_DEF("cpu", 0, h_cpu),
+  JS_CFUNC_DEF("readText", 1, h_readText),
+  JS_CFUNC_DEF("log", 1, h_log),
+  JS_CFUNC_DEF("close", 0, h_close),
+  JS_CFUNC_DEF("canvas", 2, h_canvas),
+  JS_CFUNC_DEF("palette", 2, h_palette),
+  JS_CFUNC_DEF("fill", 5, h_fill),
+  JS_CFUNC_DEF("sprite", 2, h_sprite),
+  JS_CFUNC_DEF("blit", 6, h_blit),
+  JS_CFUNC_DEF("lamp", 5, h_lamp),
+  JS_CFUNC_DEF("show", 4, h_show),
+  JS_CFUNC_DEF("fbinfo", 0, h_fbinfo),
+};
+
+static int host_init(JSContext *ctx, JSModuleDef *m) {
+  return JS_SetModuleExportList(ctx, m, host_funcs, countof(host_funcs));
+}
+
+// While the game runs, Knulli's battery saver must not dim the panel or
+// suspend under it (KNULLI-DEV-NOTES §8): a pause file says so, and it goes
+// again on every way out. /var/run is tmpfs, so a crash leaves it only until
+// the next boot or launch.
+#define PAUSE_DIR "/var/run/battery-saver"
+#define PAUSE_FILE PAUSE_DIR "/paramyth.pause"
+static void unpause(void) { unlink(PAUSE_FILE); }
+
+int main(int argc, char **argv) {
+  if (argc < 2) { fprintf(stderr, "usage: %s <entry.js>\n", argv[0]); return 2; }
+  if (access(PAUSE_DIR, W_OK) == 0) { FILE *pf = fopen(PAUSE_FILE, "w"); if (pf) fclose(pf); atexit(unpause); }
+  JSRuntime *rt = JS_NewRuntime();
+  js_std_init_handlers(rt);
+  JSContext *ctx = JS_NewContext(rt);
+  js_init_module_std(ctx, "qjs:std");
+  js_init_module_os(ctx, "qjs:os");
+  JSModuleDef *m = JS_NewCModule(ctx, "brick:host", host_init);
+  JS_AddModuleExportList(ctx, m, host_funcs, countof(host_funcs));
+  JS_SetModuleLoaderFunc2(rt, NULL, js_module_loader, js_module_check_attributes, NULL);
+  JS_SetHostPromiseRejectionTracker(rt, js_std_promise_rejection_tracker, NULL);
+  js_std_add_helpers(ctx, argc - 1, argv + 1);
+
+  size_t n; uint8_t *buf = js_load_file(ctx, &n, argv[1]);
+  if (!buf) { fprintf(stderr, "cannot read %s\n", argv[1]); return 1; }
+  int rc = 0;
+  JSValue val = JS_Eval(ctx, (const char *)buf, n, argv[1], JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+  js_free(ctx, buf);
+  if (!JS_IsException(val)) {
+    js_module_set_import_meta(ctx, val, true, true);
+    val = JS_EvalFunction(ctx, val);
+  }
+  val = js_std_await(ctx, val);
+  if (JS_IsException(val)) { js_std_dump_error(ctx); rc = 1; }
+  JS_FreeValue(ctx, val);
+  if (!rc && js_std_loop(ctx)) rc = 1;
+  if (win) SDL_Quit();
+  js_std_free_handlers(rt);
+  JS_FreeContext(ctx);
+  JS_FreeRuntime(rt);
+  return rc;
+}
