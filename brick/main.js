@@ -24,7 +24,7 @@ const say = (s) => host.log(`[${(host.now() / 1000).toFixed(1)}] ${s}`);
 
 // --- saves: files, not localStorage -------------------------------------------------
 const ON_BRICK = host.readFile('/userdata/system/knulli.conf') !== null;
-const DATA = ON_BRICK ? '/userdata/system/configs/paramyth/' : HERE + '../.saves/';
+const DATA = ON_BRICK ? '/userdata/system/configs/paramyth/' : (host.dataDir && host.dataDir()) || HERE + '../.saves/';
 const file = (k) => DATA + k.replace(/[^a-z0-9.]/gi, '_') + '.json';
 useStore({
   get: (k) => { try { return host.readFile(file(k)); } catch { return null; } },

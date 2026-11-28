@@ -11,14 +11,14 @@ set -eu
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$HERE"
 BRICK_TOOL="${BRICK_TOOL:-$HERE/skills/brick/scripts/brick}"
-[ -x brick/out/paramyth ] && [ -d brick/out/fonts ] || { echo "no build: run brick/build/build.sh first"; exit 1; }
+[ -x brick/out/paramyth ] && [ -d brick/fonts ] || { echo "no build: run brick/build/build.sh first"; exit 1; }
 node brick/build/pack-art.mjs >/dev/null
 "$BRICK_TOOL" run 'curl -s -m3 http://127.0.0.1:1234/runningGame' | grep -q 'NO GAME' \
   || { echo "something is running on the Brick: not deploying over it"; exit 3; }
 PORT=/userdata/roms/ports
 "$BRICK_TOOL" with sh -c "
-COPYFILE_DISABLE=1 tar czf - --no-xattrs -s ',^brick/out/,,' \
-  brick/out/paramyth brick/out/art brick/out/fonts brick/main.js core sim systems render app/save.js \
+COPYFILE_DISABLE=1 tar czf - --no-xattrs -s ',^brick/out/,,' -s ',^brick/fonts,fonts,' \
+  brick/out/paramyth brick/out/art brick/fonts brick/main.js core sim systems render app/save.js \
   assets/sheets/drafts/actors-20.txt \
  | \$BRICK_SSH \$BRICK 'mkdir -p $PORT/paramyth && cd $PORT/paramyth && tar xzf - --no-same-owner && chmod +x paramyth'
 \$BRICK_SCP brick/Paramyth.sh \"\$BRICK:$PORT/Paramyth.sh\"

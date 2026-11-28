@@ -13,6 +13,7 @@ echo "── saves"     && node tools/test-save.mjs
 echo "── combat"    && node tools/test-combat.mjs
 echo "── tools"     && node tools/test-tools.mjs
 echo "── assets"    && node tools/test-pack.mjs
+echo "── brick"     && node tools/test-brick.mjs
 
 if [ "$1" != "--fast" ]; then
   echo "── server"

@@ -1,6 +1,6 @@
 // Converts the pack's sheets into the Brick's cell format, at build time.
 //
-//   node brick/build/pack-art.mjs        -> brick/out/art/<sheet>.cells + onebit.json
+//   node brick/build/pack-art.mjs [dir]  -> brick/out/art/ (or dir)/<sheet>.cells + onebit.json
 //
 // The art is genuinely two-tone, so each pixel becomes 0 (clear), 1 (the
 // pack's light tone) or 2 (its dark tone): the same values the host's sprite
@@ -19,7 +19,7 @@ import { inflateSync } from 'node:zlib';
 
 const ROOT = new URL('../../', import.meta.url);
 const PACK = new URL('assets/packs/onebit.json', ROOT);
-const OUT = new URL('brick/out/art/', ROOT);
+const OUT = process.argv[2] ? new URL(`file://${process.argv[2].replace(/\/?$/, '/')}`) : new URL('brick/out/art/', ROOT);
 
 // A PNG reader for what the packs use: 8-bit RGBA, not interlaced.
 function decodePNG(buf) {

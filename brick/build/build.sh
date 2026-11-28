@@ -11,4 +11,5 @@ ssh aleph "cd $REMOTE && docker build -q -t paramyth-brick-build build/ >/dev/nu
   docker run --rm -v paramyth-brick-src:/src -v \$PWD:/work paramyth-brick-build sh /work/build/build-in-container.sh"
 mkdir -p "$HERE/out"
 rsync -a "aleph:$REMOTE/out/" "$HERE/out/"
+rsync -a "aleph:$REMOTE/fonts/" "$HERE/fonts/"          # baked in the container, committed
 ls -l "$HERE/out"
