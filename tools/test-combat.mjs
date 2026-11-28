@@ -16,7 +16,7 @@ import { floorPlan, floorCount, roomTiles, absDepth, COLS, ROWS, TILE, T } from 
 import { VERB, setVerb } from '../sim/frame.js';
 import { carriedBulk, tier, bestWeapon, weaponOf, mostFragile, BULK_BUDGET } from '../sim/carry.js';
 import { KIND, UNARMED, isSolidItem } from '../core/items.js';
-import { solidTile } from '../core/grid.js';
+import { solidTile, groundTile } from '../core/grid.js';
 
 let failures = 0;
 const ok = (n, c, d = '') => { console.log(`${c ? '  ok  ' : '  FAIL'}  ${n}${d ? '  ' + d : ''}`); if (!c) failures++; };
@@ -42,6 +42,33 @@ function delve(floor, room) {
   const p = spawnIn(SEED, 0, floor, room);
   s.x = p.x; s.y = p.y;
   enterRoom(s);
+  return s;
+}
+
+// Open ground for the gates that watch a dog's whole machine: circling needs
+// room on every side, and a screen-sized den is too cluttered for it (rooms
+// became 17 x 12 for the Brick; David judged the dog right as it is, in hand,
+// 2026-11-28). The Field room with the most grass, you on the open tile nearest
+// its middle, and the den's own dog brought along.
+function openGround() {
+  let room = 1, most = -1;
+  for (let r = 1; r < 6; r++) {
+    const n = roomTiles(SEED, 0, -1, r).grid.filter((g) => g === T.GRASS).length;
+    if (n > most) { most = n; room = r; }
+  }
+  const s = createState(SEED);
+  s.floor = -1; s.room = room;
+  const g = roomTiles(SEED, 0, -1, room).grid;
+  let best = -1, bd = Infinity;
+  for (let i = 0; i < g.length; i++) {
+    if (g[i] !== T.GRASS) continue;
+    const d = Math.abs((i % COLS) - (COLS >> 1)) + Math.abs(((i / COLS) | 0) - (ROWS >> 1));
+    if (d < bd) { bd = d; best = i; }
+  }
+  s.x = ((best % COLS) * TILE + TILE / 2) * UNITS; s.y = (((best / COLS) | 0) * TILE + TILE / 2) * UNITS;
+  enterRoom(s);
+  const den = denRoom();
+  s.foes = delve(den.floor, den.room).foes.map((f) => ({ ...f }));
   return s;
 }
 
@@ -479,7 +506,7 @@ let runFrom;
         let clear = true;
         for (let k = 1; k <= tiles && clear; k++) {
           const x = px + dx*k, y = py + dy*k;
-          if (x < 1 || y < 1 || x >= C-1 || y >= R-1 || grid[y*C + x] !== TT.FLOOR) clear = false;
+          if (x < 1 || y < 1 || x >= C-1 || y >= R-1 || !groundTile(grid[y*C + x])) clear = false;
           else if (blocked(grid, bodies, sx + dx*k*T1, sy + dy*k*T1)) clear = false;
         }
         if (clear) return { x: sx + dx*tiles*T1, y: sy + dy*tiles*T1, dx, dy,
@@ -492,7 +519,7 @@ let runFrom;
     const px = Math.floor(s.x / T1), py = Math.floor(s.y / T1);
     const spots = [];
     for (let y = 1; y < R-1; y++) for (let x = 1; x < C-1; x++)
-      if (grid[y*C + x] === TT.FLOOR) spots.push([Math.abs(x - px) + Math.abs(y - py), x, y]);
+      if (groundTile(grid[y*C + x])) spots.push([Math.abs(x - px) + Math.abs(y - py), x, y]);
     spots.sort((a, b) => a[0] - b[0] || a[2] - b[2] || a[1] - b[1]);
     for (const [, x, y] of spots) {
       const cx = x*T1 + T1/2, cy = y*T1 + T1/2;
@@ -557,7 +584,7 @@ let runFrom;
 
   // Two foes cannot stack into one.
   {
-    const s = delve(den.floor, den.room);
+    const s = openGround();
     const a = s.foes[0];
     const run = runFrom(s, 7);
     const near = run ? { x: s.x + run.dx * 5 * TILE * UNITS, y: s.y + run.dy * 5 * TILE * UNITS } : { x: s.x - 5 * TILE * UNITS, y: s.y };
@@ -572,7 +599,7 @@ let runFrom;
       if (overlap(a, b)) stacked++;
       s.tick++;
     }
-    ok('that fixture survived too', !s.deaths && s.floor === den.floor, `deaths ${s.deaths || 0}`);
+    ok('that fixture survived too', !s.deaths && s.floor === -1, `deaths ${s.deaths || 0}, floor ${s.floor}`);
     const bothMoved = (a.x !== a0.x || a.y !== a0.y) && (b.x !== b0.x || b.y !== b0.y);
     ok('two foes cannot occupy the same space', bothMoved && stacked === 0,
        `${stacked} stacked ticks; ${bothMoved ? 'both closed on you' : 'one never moved'}`);
@@ -801,8 +828,10 @@ let runFrom;
   const dog = FOE.dog;
 
   // A room with room in it: the run is used to place the dog at orbit range.
-  const arena = (tiles = 3) => {
-    const s = delve(den.floor, den.room);
+  // Open ground by default; `walled` keeps a chase in the den, where the
+  // walls keep it in one room (on the Field it walks off the edge).
+  const arena = (tiles = 3, walled = false) => {
+    const s = walled ? delve(den.floor, den.room) : openGround();
     s.hp = 1000;
     const f = s.foes[0]; s.foes = [f];
     const run = runFrom(s, tiles);
@@ -848,7 +877,7 @@ let runFrom;
 
     // The chase. You walk at it and swing whenever it is in the box; it runs
     // its full machine. A chaser CAN land a hit, and is bitten for trying.
-    const { s, f, run } = arena(3);
+    const { s, f, run } = arena(3, true);
     if (run) {
       const { hitBox: boxOf, inHitBox: inBox } = await import('../sim/carry.js');
       f.mode = 'circle'; f.modeAt = s.tick; f.x = run.x; f.y = run.y;
@@ -898,7 +927,7 @@ let runFrom;
       // A clear tile beside you, perpendicular to the run.
       const [tx, ty] = [Math.floor(s.x / (TILE*UNITS)), Math.floor(s.y / (TILE*UNITS))];
       const perp = [[run.dy, run.dx], [-run.dy, -run.dx]].find(([ox, oy]) =>
-        grid[(ty + oy) * C + (tx + ox)] === TT.FLOOR && !blocked(grid, solidBodies(s), s.x + ox * TILE * UNITS, s.y + oy * TILE * UNITS));
+        groundTile(grid[(ty + oy) * C + (tx + ox)]) && !blocked(grid, solidBodies(s), s.x + ox * TILE * UNITS, s.y + oy * TILE * UNITS));
       ok('there is a tile to step aside to', !!perp);
       if (perp) {
         const verb = perp[0] > 0 ? VERB.RIGHT : perp[0] < 0 ? VERB.LEFT : perp[1] > 0 ? VERB.DOWN : VERB.UP;
