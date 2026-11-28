@@ -8,13 +8,18 @@
 // once as light/dark/clear and given two colour numbers when it is drawn.
 
 import { roomTiles, floorCount, FIELD_CAMP, COLS, ROWS, TILE, T } from '../core/gen.js';
-import { UNITS, surface, MAX_HP, saying } from '../sim/state.js';
-import { TONES } from '../core/palette.js';
+import { UNITS, surface, MAX_HP, saying, px, friendly, swingPhase, dodgePhase, dodgeTable, FADE_TICKS, POP_TICKS, REMAINS_FADE } from '../sim/state.js';
+import { FOE } from '../core/foes.js';
+import { blastOf } from '../core/items.js';
+import { liveBlasts, capsHere } from '../sim/blast.js';
+import { steer } from '../sim/space.js';
+import { h } from '../core/addr.js';
+import { TONES, P } from '../core/palette.js';
 import { drawsFor, shadeTone, variantFor, glazeFor } from './tileset.js';
-import { visible, gridOf, containerItems } from '../sim/room.js';
+import { visible, gridOf, containerItems, roomView } from '../sim/room.js';
 import { campStations } from '../core/camp.js';
 import { prompt } from '../sim/prompt.js';
-import { carriedBulk, tier, PACK_COLS, PACK_ROWS, CONT_COLS, CONT_ROWS, STASH_COLS, STASH_ROWS, BULK_BUDGET, STASH_SLOTS } from '../sim/carry.js';
+import { hitBox, carriedBulk, tier, PACK_COLS, PACK_ROWS, CONT_COLS, CONT_ROWS, STASH_COLS, STASH_ROWS, BULK_BUDGET, STASH_SLOTS } from '../sim/carry.js';
 import { itemValue, viewOf, leadFor, placeLabel, atPlace, nameFor, APPRAISAL_FEE } from '../sim/record.js';
 import { SLOTS, bulkOf } from '../core/items.js';
 
@@ -116,6 +121,13 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
         }
         if (!drew) host.fill(x, y, TILE, TILE, colour(FLAT[name] || FLAT.FLOOR));
       }
+    // Scars: where a cap broke furniture. Part of the kept room, like the floor.
+    const def = pack && pack.decals && pack.decals.scar;
+    if (def) for (const tile of roomView(s).scars) {
+      const tx = tile % COLS, ty = (tile / COLS) | 0;
+      const [sheet, gx, gy] = variantFor(def.cells, tx, ty);
+      cell(sheet, gx, gy, shadeTone(def.tone || tone, def.shade === undefined ? 1 : def.shade), tx * TILE, HUD + ty * TILE);
+    }
   }
 
   function things(s, tone) {
@@ -144,6 +156,147 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     host.blit(id, x - 10, HUD + y - 14, flip ? 1 : 0, colour(tone.light), colour(tone.dark));
   }
 
+  // --- the world's moving parts: the browser's, as sprites and dither ------------
+  // Every one is a function of the state (mode, modeAt, tick), so two draws of
+  // one state are the same picture, as render/canvas.js promises.
+  const dot = (x, y, hex) => host.fill(x, y, 1, 1, colour(hex));
+  const outline = (x, y, w, hh, hex) => {
+    const c = colour(hex);
+    host.fill(x, y, w, 1, c); host.fill(x, y + hh - 1, w, 1, c); host.fill(x, y, 1, hh, c); host.fill(x + w - 1, y, 1, hh, c);
+  };
+  // A sprite whose feet stay put while it is squashed or stretched.
+  const stand = (id, x, y, w, hh, flip, tone, level = 16) =>
+    host.blitEx(id, x - (w >> 1), HUD + y + 6 - hh, w, hh, flip ? 1 : 0, colour(tone.light), colour(tone.dark), level);
+
+  // Your remains: a faint verdigris disc that breathes, dithered, fading when emptied.
+  function auras(s) {
+    for (const r of s.remains) {
+      if (r.gone || r.site !== s.site || r.floor !== s.floor || r.room !== s.room) continue;
+      const cx = (r.tile % COLS) * TILE + (TILE >> 1), cy = HUD + ((r.tile / COLS) | 0) * TILE + (TILE >> 1);
+      let level = 3 + (((s.tick / 24) | 0) % 3);
+      if (r.fadeAt) level = Math.max(0, Math.round(level * (1 - (s.tick - r.fadeAt) / REMAINS_FADE)));
+      if (!level) continue;
+      for (let y = -14; y <= 14; y++) {
+        const half = Math.floor(Math.sqrt(196 - y * y));
+        host.dither(cx - half, cy + y, half * 2 + 1, 1, colour(P.verdigris), level);
+      }
+    }
+  }
+
+  // A set cap blinks, faster as the fuse runs down.
+  function charges(s) {
+    for (const c of capsHere(s)) {
+      const def = blastOf(c.kind); if (!def) continue;
+      const age = s.tick - c.at, left = def.fuse - age;
+      const on = left <= 12 ? (age & 1) === 0 : ((age >> 3) & 1) === 0;
+      const x = Math.round(px(c.x)), y = HUD + Math.round(px(c.y));
+      host.fill(x - 2, y - 2, 5, 5, 0);
+      host.fill(x - 1, y - 1, 3, 3, colour(on ? P.ember : P.lanternDeep));
+    }
+  }
+
+  // The telegraph (plans/foe-behaviour.md, step 3), with the sprite in place of
+  // the glyph: asleep dim; circling in its own colour; the CROUCH squashed and
+  // ember with the line it will spring along dotted out; the dash stretched
+  // along its line; recovery flat and dull; a stagger shuddering and pale.
+  function foes(s) {
+    for (const f of s.foes) {
+      const def = FOE[f.kind], k = f.kind === 'sentinel' ? 'sentinel' : 'dog';
+      const art = pack && pack.foes && pack.foes[f.kind];
+      const age = s.tick - f.modeAt;
+      const crouch = f.mode === 'lunge' && def && age < def.lungeWindup;
+      const dash = f.mode === 'lunge' && !crouch, stagger = f.mode === 'stagger';
+      let w = 20, hh = 20, light = (art && art.tone) || ACTOR_TONE[k].light;
+      if (f.mode === 'asleep') light = '#6b6357';
+      else if (crouch) { w = 26; hh = 13; light = P.ember; }
+      else if (dash) { const alongX = Math.abs(f.aimX - f.x) >= Math.abs(f.aimY - f.y); w = alongX ? 29 : 16; hh = alongX ? 16 : 29; light = P.ember; }
+      else if (f.mode === 'recover') { hh = 17; light = '#8f6a58'; }
+      else if (stagger) light = P.parchment;
+      const x = Math.round(px(f.x)) + (stagger ? ((s.tick & 1) ? 1 : -1) : 0), y = Math.round(px(f.y));
+      if (crouch) {
+        const x0 = Math.round(px(f.x)), y0 = Math.round(px(f.y)), x1 = Math.round(px(f.aimX)), y1 = Math.round(px(f.aimY));
+        const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+        for (let d = 8; d < n; d += 6) dot(x0 + Math.round(((x1 - x0) * d) / n), HUD + y0 + Math.round(((y1 - y0) * d) / n), P.lanternDeep);
+      }
+      const facingLeft = dash ? f.aimX < f.x : s.x < f.x;
+      stand(ACTOR[k], x, y, w, hh, facingLeft, { light, dark: ACTOR_TONE[k].dark });
+    }
+  }
+
+  // Where something died: a one-pixel ring growing from the spot, whole for
+  // half its life and then every other pixel, in the kind's colour.
+  function pops(s) {
+    for (const p of s.pops) {
+      const age = s.tick - p.at;
+      if (age < 0 || age >= POP_TICKS) continue;
+      const art = pack && pack.foes && pack.foes[p.kind];
+      const hex = (art && art.pop) || P.rot;
+      const cx = Math.round(px(p.x)), cy = HUD + Math.round(px(p.y)), r = 2 + age * 2, broken = age >= POP_TICKS / 2;
+      let x = r, y = 0, err = 1 - r, i = 0;
+      const put = (dx, dy) => { if (!broken || (i++ & 1) === 0) dot(cx + dx, cy + dy, hex); };
+      while (x >= y) {
+        put(x, y); put(y, x); put(-y, x); put(-x, y); put(-x, -y); put(-y, -x); put(y, -x); put(x, -y);
+        y++;
+        if (err < 0) err += 2 * y + 1; else { x--; err += 2 * (y - x) + 1; }
+      }
+    }
+  }
+
+  // The swing: drawn for exactly the ticks its hitbox is live.
+  function swing(s) {
+    if (swingPhase(s) !== 'active') return;
+    const b = hitBox(s);
+    const x0 = Math.round(px(b.x0)), y0 = Math.round(px(b.y0)), w = Math.round(px(b.x1)) - x0, hh = Math.round(px(b.y1)) - y0;
+    host.dither(x0, HUD + y0, w, hh, colour(P.parchment), 5);
+    outline(x0, HUD + y0, w, hh, P.parchment);
+  }
+
+  // The blast: its box for exactly the ticks it hurts, bright, then thinning.
+  function blasts(s) {
+    for (const b of liveBlasts(s)) {
+      const age = s.tick - b.at;
+      const x0 = Math.round(px(b.x - b.r)), y0 = Math.round(px(b.y - b.r)), w = Math.round(px(2 * b.r));
+      host.dither(x0, HUD + y0, w, w, colour(P.ember), age < 2 ? 10 : Math.max(2, 6 - ((age - 2) >> 1)));
+      outline(x0, HUD + y0, w, w, age < 2 ? P.parchment : P.ember);
+    }
+  }
+
+  // You. The roll leaves two dithered afterimages where you were 3 and 6 ticks
+  // ago and a few flecks along the path; while the i-frames last you lean
+  // along the roll, and upright again is the tell that you can be hit.
+  function player(s) {
+    const x = Math.round(px(s.x)), y = Math.round(px(s.y));
+    const [id, flip] = [[ACTOR.up, 0], [ACTOR.right, 0], [ACTOR.down, 0], [ACTOR.right, 1]][s.facing] ?? [0, 0];
+    const phase = dodgePhase(s);
+    if (phase) {
+      const d = s.dodge, tab = dodgeTable(d), t = s.tick - d.at;
+      const back = (n) => { let v = 0; for (let k = Math.max(0, t - n); k < t; k++) v += tab.speeds[k] || 0; return v; };
+      const [ux, uy] = steer(d.dx * 256, d.dy * 256, 256);
+      for (const [n, level] of [[6, 4], [3, 7]]) {
+        const dist = back(n);
+        if (!dist) continue;
+        stand(id, Math.round(px(s.x) - (ux * dist) / 256), Math.round(px(s.y) - (uy * dist) / 256), 20, 20, flip, ACTOR_TONE.worker, level);
+      }
+      const span = back(8);
+      for (let i = 0; i < 6; i++) {
+        const along = h(s.seed, d.at, i, 0xd0d6e) % Math.max(1, span), side = (h(s.seed, d.at, i, 0xd0d6f) % 7) - 3;
+        if (((s.tick + i) & 1) === 0)
+          dot(Math.round(px(s.x) - (ux * along) / 256 + (uy * side) / 256), HUD + Math.round(px(s.y) - (uy * along) / 256 - (ux * side) / 256), P.parchment);
+      }
+    }
+    let w = 20, hh = 20;
+    if (phase === 'roll') { const alongX = Math.abs(s.dodge.dx) >= Math.abs(s.dodge.dy); w = alongX ? 27 : 16; hh = alongX ? 16 : 27; }
+    stand(id, x, y, w, hh, flip, ACTOR_TONE.worker);
+  }
+
+  // Arriving on a floor: the room resolves out of black through the dither.
+  function fade(s) {
+    const age = s.tick - (s.arrivedAt ?? -FADE_TICKS);
+    if (age < 0 || age >= FADE_TICKS) return;
+    const level = Math.ceil(16 * (1 - age / FADE_TICKS));
+    if (level > 0) host.dither(0, HUD, W, H - HUD, 0, level);
+  }
+
   // The room's tiles are a function of its address and its grid (rubble breaks),
   // so they are drawn once into the canvas, kept by the host, and restored each
   // frame. Re-deriving 204 tiles a frame cost 19 ms of QuickJS on the Brick.
@@ -152,7 +305,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     const g = gridOf(s);
     let h = 2166136261;
     for (let i = 0; i < g.length; i++) h = Math.imul(h ^ g[i], 16777619);
-    return `${s.site}:${s.floor}:${s.room}:${h >>> 0}`;
+    return `${s.site}:${s.floor}:${s.room}:${h >>> 0}:${roomView(s).scars.size}`;
   }
 
   // Draw a frame into the host's canvas. `hud(fill)` draws the band.
@@ -162,14 +315,16 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     const key = roomKey(s);
     if (key !== kept) { room(s, tone); host.keep(); kept = key; }
     else host.restore();
+    auras(s);
     things(s, tone);
-    for (const f of s.foes) {
-      const k = f.kind === 'sentinel' ? 'sentinel' : 'dog';
-      actor(ACTOR[k], Math.round(f.x / UNITS), Math.round(f.y / UNITS), s.x < f.x, ACTOR_TONE[k]);
-    }
-    const x = Math.round(s.x / UNITS), y = Math.round(s.y / UNITS);
-    const [id, flip] = [[ACTOR.up, 0], [ACTOR.right, 0], [ACTOR.down, 0], [ACTOR.right, 1]][s.facing] ?? [0, 0];
-    actor(id, x, y, flip, ACTOR_TONE.worker);
+    charges(s);
+    foes(s);
+    pops(s);
+    swing(s);
+    blasts(s);
+    player(s);
+    fade(s);
+    const x = Math.round(px(s.x)), y = Math.round(px(s.y));
     host.fill(0, 0, W, HUD, 0);
     if (hud) hud((x0, y0, w, h, hex) => host.fill(x0, y0, w, h, ui(hex)));
     else if (fonts) band(s, era);

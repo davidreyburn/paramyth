@@ -392,6 +392,44 @@ static JSValue h_blit(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
   return JS_UNDEFINED;
 }
 
+// The 4x4 ordered dither the browser uses: a pixel is drawn when its cell's
+// threshold is below the level (0 none, 16 all). No alpha anywhere: effects
+// fade by losing pixels, per design/palette.md.
+static const uint8_t BAYER[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+
+// blitEx(id, x, y, w, h, flip, light, dark, level): a sprite stretched to w x h
+// by nearest neighbour (a crouch, a dash, a lean), through the dither.
+static JSValue h_blitEx(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t id, x0, y0, w, h, flip, li, dk, level;
+  if (JS_ToInt32(ctx, &id, argv[0]) || JS_ToInt32(ctx, &x0, argv[1]) || JS_ToInt32(ctx, &y0, argv[2]) ||
+      JS_ToInt32(ctx, &w, argv[3]) || JS_ToInt32(ctx, &h, argv[4]) || JS_ToInt32(ctx, &flip, argv[5]) ||
+      JS_ToInt32(ctx, &li, argv[6]) || JS_ToInt32(ctx, &dk, argv[7]) || JS_ToInt32(ctx, &level, argv[8])) return JS_EXCEPTION;
+  if (id < 0 || id >= SPRITES || w <= 0 || h <= 0) return JS_UNDEFINED;
+  for (int y = 0; y < h; y++) {
+    int yy = y0 + y; if (yy < 0 || yy >= chh) continue;
+    int sy = y * 20 / h;
+    for (int x = 0; x < w; x++) {
+      int xx = x0 + x; if (xx < 0 || xx >= cw) continue;
+      if (BAYER[yy & 3][xx & 3] >= level) continue;
+      int sx = x * 20 / w;
+      uint8_t v = spr[id][sy * 20 + (flip ? 19 - sx : sx)];
+      if (v) cv[(size_t)yy * cw + xx] = v == 1 ? li : dk;
+    }
+  }
+  return JS_UNDEFINED;
+}
+
+// dither(x, y, w, h, colour, level): a rectangle through the dither.
+static JSValue h_dither(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t x0, y0, w, h, c, level;
+  if (JS_ToInt32(ctx, &x0, argv[0]) || JS_ToInt32(ctx, &y0, argv[1]) || JS_ToInt32(ctx, &w, argv[2]) ||
+      JS_ToInt32(ctx, &h, argv[3]) || JS_ToInt32(ctx, &c, argv[4]) || JS_ToInt32(ctx, &level, argv[5])) return JS_EXCEPTION;
+  for (int y = y0 < 0 ? 0 : y0; y < y0 + h && y < chh; y++)
+    for (int x = x0 < 0 ? 0 : x0; x < x0 + w && x < cw; x++)
+      if (BAYER[y & 3][x & 3] < level) cv[(size_t)y * cw + x] = (uint8_t)c;
+  return JS_UNDEFINED;
+}
+
 // lamp(on, cx, cy, radius, top): rows above `top` are never lit or darkened.
 static JSValue h_lamp(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
   int32_t on, x, y, r, top;
@@ -554,6 +592,8 @@ static const JSCFunctionListEntry host_funcs[] = {
   JS_CFUNC_DEF("fill", 5, h_fill),
   JS_CFUNC_DEF("sprite", 2, h_sprite),
   JS_CFUNC_DEF("blit", 6, h_blit),
+  JS_CFUNC_DEF("blitEx", 9, h_blitEx),
+  JS_CFUNC_DEF("dither", 6, h_dither),
   JS_CFUNC_DEF("lamp", 5, h_lamp),
   JS_CFUNC_DEF("show", 4, h_show),
   JS_CFUNC_DEF("fbinfo", 0, h_fbinfo),
