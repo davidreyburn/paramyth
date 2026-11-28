@@ -7,30 +7,35 @@
 // mouth is NOT here: nobody sleeps next to that (DJ, 2026-09-25). It stands
 // in a field room at least two rooms away; core/gen.js places it.
 //
-// Grid symbols: # stone wall (David wanted stone back, 2026-11-28) · . packed ground · , rubble
+// Grid symbols: # stone wall · . the floor inside · g the yard's grass · , rubble
 //               Q quartermaster · S stash · A appraiser
 
 import { COLS, ROWS, T, solidTile } from './grid.js';
 
+// The Company's house (David, 2026-11-28: "central building with 3 accessible
+// rooms off of it"): a hall along the south with the door, and off it the
+// quartermaster's store (west), the strongroom with the stash (north) and the
+// appraiser's office (east). Stone walls; a grass yard all round, so the camp
+// joins the Field on every side.
 const MAP = [
-  '#################',
-  '#................',
-  '#.###.....###....',
-  '#.#Q......#S.....',
-  '#.###.....###....',
-  '#................',
-  '#....,......,....',
-  '#................',
-  '#.###............',
-  '#.#A.............',
-  '#................',
-  '#................',
+  'ggggggggggggggggg',
+  'ggggggggggggggggg',
+  'gg#############gg',
+  'gg#...#...#...#gg',
+  'gg#.Q.#.S.#.A.#gg',
+  'gg#...#...#...#gg',
+  'gg##.###.###.##gg',
+  'gg#...........#gg',
+  'gg#...........#gg',
+  'gg#####...#####gg',
+  'ggggggggggggggggg',
+  'ggggggggggggggggg',
 ];
 
 export const STATION = { QUARTERMASTER: 'quartermaster', STASH: 'stash', APPRAISER: 'appraiser' };
 
 const CHAR = {
-  '#': T.WALL, '.': T.FLOOR, ',': T.RUBBLE,
+  '#': T.WALL, '.': T.FLOOR, ',': T.RUBBLE, 'g': T.GRASS,
   'Q': T.FLOOR, 'S': T.FLOOR, 'A': T.FLOOR,
 };
 const STATION_CHAR = { Q: STATION.QUARTERMASTER, S: STATION.STASH, A: STATION.APPRAISER };
