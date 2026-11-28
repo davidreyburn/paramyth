@@ -51,18 +51,21 @@ ok('every nine-slice names a sheet and a valid origin', badNine.length === 0,
 ok('walls are nine-sliced, not random variants', nine.some(([n]) => n === 'WALL'),
    nine.length ? nine.map(([n]) => n).join(', ') : 'none — a wall picked at random has no edges');
 
-// Overlay bases must resolve, and must not cycle.
+// Bases must resolve, and must not cycle. "GROUND" is the room's own ground,
+// so it must resolve for each ground there is: FLOOR below, GRASS on the Field.
 let baseOk = true, baseDetail = '';
-for (const [n, d] of Object.entries(pack.tiles)) {
-  if (d.kind !== 'overlay') continue;
-  const seen = new Set([n]);
-  let cur = d.base;
-  while (cur) {
-    if (!pack.tiles[cur] || seen.has(cur)) { baseOk = false; baseDetail = `${n} -> ${cur}`; break; }
-    seen.add(cur);
-    cur = pack.tiles[cur].base;
+for (const ground of ['FLOOR', 'GRASS'])
+  for (const [n, d] of Object.entries(pack.tiles)) {
+    if (!d.base) continue;
+    const seen = new Set([n]);
+    let cur = d.base === 'GROUND' ? ground : d.base;
+    while (cur && cur !== n) {
+      if (!pack.tiles[cur] || seen.has(cur)) { baseOk = false; baseDetail = `${n} -> ${cur} (on ${ground})`; break; }
+      seen.add(cur);
+      const b = pack.tiles[cur].base;
+      cur = b === 'GROUND' ? (ground === cur ? null : ground) : b;
+    }
   }
-}
 ok('every overlay base resolves without a cycle', baseOk, baseDetail);
 
 ok('pack tile size matches the world grid', pack.tile === 20, `pack ${pack.tile}px`);

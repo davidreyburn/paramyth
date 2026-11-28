@@ -1,6 +1,6 @@
 # Field Terrain
 
-*2026-11-28. David, playing on the Brick: "in the overworld the rubble looks
+*2026-11-28. Built the same day (see Done). David, playing on the Brick: "in the overworld the rubble looks
 bad, it has square edges that are miscolored. there should be different tiles
 for walls or large impassable areas." A plan; nothing here is built yet.*
 
@@ -87,7 +87,23 @@ still appear on grass where a monument breaks.
 3. Outcrop art and `OUTCROP`; then the bank; then the ruin.
 4. Each checked at 3× on the Mac, then on the device in daylight.
 
-## For David
+## Done (2026-11-28)
+
+- David chose: **an earth bank** for the world's edge, **a fence** where it is
+  the Company's (the camp's palisade and its stalls), and **outcrops stay
+  breakable**.
+- `T.BANK`, `T.OUTCROP`, `T.RUIN`, `T.FENCE`, appended; `breakable()` is
+  rubble and outcrop only; a broken outcrop leaves grass.
+- The Field's edge is bank, its obstacles outcrop, its monuments and the
+  mausoleum's face ruin; the camp's `#` is fence.
+- `tools/gen-terrain.mjs` generates all four as connected sets
+  (`terrain-20.txt`, the diffable source of truth's output, and `.png`).
+- An overlay's or a connected tile's `base` may be `GROUND`: grass on the
+  Field, floor below. `drawsFor` takes the ground; the asset gate resolves
+  `GROUND` for both.
+- The hole is a gate: a cap against the end of the world opens none of it.
+
+## For David (answered)
 
 - **What is the edge of the world?** Recommended: an earth bank, the foot of a
   barrow, which suits the Barrowlands. Alternatives: a dry-stone wall (the

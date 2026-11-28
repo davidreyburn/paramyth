@@ -7,10 +7,10 @@
 // mouth is NOT here: nobody sleeps next to that (DJ, 2026-09-25). It stands
 // in a field room at least two rooms away; core/gen.js places it.
 //
-// Grid symbols: # palisade · . packed ground · , rubble
+// Grid symbols: # palisade (a FENCE: the Company's) · . packed ground · , rubble
 //               Q quartermaster · S stash · A appraiser
 
-import { COLS, ROWS, T } from './grid.js';
+import { COLS, ROWS, T, solidTile } from './grid.js';
 
 const MAP = [
   '#################',
@@ -30,7 +30,7 @@ const MAP = [
 export const STATION = { QUARTERMASTER: 'quartermaster', STASH: 'stash', APPRAISER: 'appraiser' };
 
 const CHAR = {
-  '#': T.WALL, '.': T.FLOOR, ',': T.RUBBLE,
+  '#': T.FENCE, '.': T.FLOOR, ',': T.RUBBLE,
   'Q': T.FLOOR, 'S': T.FLOOR, 'A': T.FLOOR,
 };
 const STATION_CHAR = { Q: STATION.QUARTERMASTER, S: STATION.STASH, A: STATION.APPRAISER };
@@ -69,7 +69,7 @@ export function campRoom() {
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
         const j = ny*COLS + nx;
-        if (reach[j] || grid[j] === T.WALL || grid[j] === T.RUBBLE) continue;
+        if (reach[j] || solidTile(grid[j])) continue;
         reach[j] = 1; st.push(j);
       }
     }

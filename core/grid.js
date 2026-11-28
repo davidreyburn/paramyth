@@ -3,10 +3,17 @@
 
 export const TILE = 20, COLS = 17, ROWS = 12;
 
-export const T = { FLOOR:0, WALL:1, RUBBLE:2, SARC:3, NICHE:4, STAIR_D:5, STAIR_U:6, GRASS:7 };
+export const T = { FLOOR:0, WALL:1, RUBBLE:2, SARC:3, NICHE:4, STAIR_D:5, STAIR_U:6, GRASS:7,
+  // The surface's own solids (plans/field-terrain.md). Appended, so no number
+  // above changes. BANK: the world's edge, an earth bank; nothing opens it.
+  // OUTCROP: rock on the Field; a cap opens it as it opens rubble. RUIN: a
+  // monument's masonry. FENCE: the Company's palisade round the camp.
+  BANK:8, OUTCROP:9, RUIN:10, FENCE:11 };
 
 // RUBBLE blocks. A rock is a rock. GRASS is the Field's ground: walked on.
-const SOLID = [false, true, true, true, false, false, false, false];
+const SOLID = [false, true, true, true, false, false, false, false, true, true, true, true];
 // Ground you can stand on, walk over, drop a thing onto.
 export const groundTile = (t) => t === T.FLOOR || t === T.GRASS;
 export const solidTile = (t) => SOLID[t];
+// What a blast opens: rubble below, outcrops above. Never a bank, a ruin or a fence.
+export const breakable = (t) => t === T.RUBBLE || t === T.OUTCROP;

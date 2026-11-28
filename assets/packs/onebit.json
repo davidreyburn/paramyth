@@ -13,7 +13,8 @@
   "sheets": {
     "tiles": "../../inbox/1-bit%20tileset/tiles%20and%20decorations/tiles-table-20-20.png",
     "decor": "../../inbox/1-bit%20tileset/tiles%20and%20decorations/decorations-table-20-20.png",
-    "paramyth": "../sheets/paramyth-20.png"
+    "paramyth": "../sheets/paramyth-20.png",
+    "terrain": "../sheets/terrain-20.png"
   },
   "_shade": "Optional per-type multiplier on the stratum pair, toward black. Two-tone art cannot differ in value on its own, so this is what makes wall read apart from floor: floor sits dark and walkable, wall stone takes the light. WALKABLE tiles share the floor's value: the stairs sat at the wall's 1.0 and read as a bright block pasted over the floor (DJ, 2026-09-22). A gate holds them equal now.",
   "_kinds": "variants = pick one cell from its own coordinates. nineslice = pick from a 3x3 block by which orthogonal neighbours share the type; origin is the block's top-left. overlay = draw `base` first, then a cell on top.",
@@ -85,7 +86,7 @@
     "RUBBLE": {
       "kind": "overlay",
       "shade": 0.95,
-      "base": "FLOOR",
+      "base": "GROUND",
       "cells": [
         [
           "decor",
@@ -102,7 +103,8 @@
           3,
           3
         ]
-      ]
+      ],
+      "_base": "GROUND is the room's own ground: FLOOR below, GRASS on the Field. It was FLOOR everywhere, which put a lifted stone slab under every boulder on the grass (plans/field-terrain.md)."
     },
     "SARC": {
       "_": "Full-bleed masonry, so it is not an overlay: it covered its FLOOR base completely and the base was a wasted draw. It keeps the wall's value because a sarcophagus is stone standing up, not floor.",
@@ -215,6 +217,138 @@
         ]
       ],
       "_": "The Field's ground. Generated cells (paramyth-20.txt 2-4), a fixed green so the outdoors is green at every site and takes no stratum tone. Shade 1: the tone IS the daylight value."
+    },
+    "BANK": {
+      "kind": "nineslice",
+      "base": "GROUND",
+      "shade": 1,
+      "sheet": "terrain",
+      "origin": [
+        0,
+        0
+      ],
+      "inner": {
+        "nw": [
+          3,
+          0
+        ],
+        "ne": [
+          4,
+          0
+        ],
+        "sw": [
+          3,
+          1
+        ],
+        "se": [
+          4,
+          1
+        ]
+      },
+      "tone": {
+        "light": "#7d9a4f",
+        "dark": "#33281a"
+      },
+      "_": "The world's edge on the Field: an earth bank, turf crown and earth face. Own art (tools/gen-terrain.mjs). Never opened by a cap (plans/field-terrain.md)."
+    },
+    "OUTCROP": {
+      "kind": "nineslice",
+      "base": "GROUND",
+      "shade": 1,
+      "sheet": "terrain",
+      "origin": [
+        0,
+        3
+      ],
+      "inner": {
+        "nw": [
+          3,
+          0
+        ],
+        "ne": [
+          4,
+          0
+        ],
+        "sw": [
+          3,
+          1
+        ],
+        "se": [
+          4,
+          1
+        ]
+      },
+      "tone": {
+        "light": "#9a9188",
+        "dark": "#38342f"
+      },
+      "_": "Field obstacles: weathered rock in one connected mass. A cap opens it, as it opens rubble."
+    },
+    "RUIN": {
+      "kind": "nineslice",
+      "base": "GROUND",
+      "shade": 1,
+      "sheet": "terrain",
+      "origin": [
+        0,
+        6
+      ],
+      "inner": {
+        "nw": [
+          3,
+          0
+        ],
+        "ne": [
+          4,
+          0
+        ],
+        "sw": [
+          3,
+          1
+        ],
+        "se": [
+          4,
+          1
+        ]
+      },
+      "tone": {
+        "light": "#aaa496",
+        "dark": "#3b3832"
+      },
+      "_": "A Field monument's dressed stone, in a fixed stone tone, not the stratum's."
+    },
+    "FENCE": {
+      "kind": "nineslice",
+      "base": "GROUND",
+      "shade": 1,
+      "sheet": "terrain",
+      "origin": [
+        0,
+        9
+      ],
+      "inner": {
+        "nw": [
+          3,
+          0
+        ],
+        "ne": [
+          4,
+          0
+        ],
+        "sw": [
+          3,
+          1
+        ],
+        "se": [
+          4,
+          1
+        ]
+      },
+      "tone": {
+        "light": "#a4763a",
+        "dark": "#3a2513"
+      },
+      "_": "The Company's palisade round the camp: posts, and rails toward the next post. Timber, the barrel's tone."
     }
   },
   "player": {
@@ -260,7 +394,7 @@
       ]
     },
     "barrel": {
-      "_": "Wood. A fixed tone, so it is the same timber at every depth \u2014 the stratum remap is for architecture, not for objects.",
+      "_": "Wood. A fixed tone, so it is the same timber at every depth — the stratum remap is for architecture, not for objects.",
       "tone": {
         "light": "#a4763a",
         "dark": "#3a2513"
@@ -353,7 +487,7 @@
       ]
     },
     "table": {
-      "_": "Wood. A fixed tone, so it is the same timber at every depth \u2014 the stratum remap is for architecture, not for objects.",
+      "_": "Wood. A fixed tone, so it is the same timber at every depth — the stratum remap is for architecture, not for objects.",
       "tone": {
         "light": "#a4763a",
         "dark": "#3a2513"
@@ -367,7 +501,7 @@
       ]
     },
     "chair": {
-      "_": "Wood. A fixed tone, so it is the same timber at every depth \u2014 the stratum remap is for architecture, not for objects.",
+      "_": "Wood. A fixed tone, so it is the same timber at every depth — the stratum remap is for architecture, not for objects.",
       "tone": {
         "light": "#a4763a",
         "dark": "#3a2513"
@@ -429,7 +563,7 @@
   },
   "_glazes": "See glazes._ below.",
   "glazes": {
-    "_": "Glazes, by stratum. Pottery is not one colour the way timber is: it is whatever it was dipped in, and which glazes existed depends on where and when it was fired. A piece keeps its glaze wherever you carry it, chosen from its OWN address \u2014 so an imperial cobalt urn stays cobalt among surface terracotta, which is exactly the tell design/world-shape.md wants.",
+    "_": "Glazes, by stratum. Pottery is not one colour the way timber is: it is whatever it was dipped in, and which glazes existed depends on where and when it was fired. A piece keeps its glaze wherever you carry it, chosen from its OWN address — so an imperial cobalt urn stays cobalt among surface terracotta, which is exactly the tell design/world-shape.md wants.",
     "Recent": [
       {
         "light": "#b5623a",
@@ -489,8 +623,14 @@
   },
   "_marks": "House sigils, keyed by the ids in core/provenance.js SIGILS. The core carries a default glyph for each; a pack may override one here — with a different character, or later with a cell — and the renderer reads this first. A gate checks each renders as something other than the font's tofu box, and that no two render the same.",
   "marks": {
-    "thorn": "\u00de", "omega": "\u03a9", "xi": "\u039e", "section": "\u00a7",
-    "delta": "\u0394", "psi": "\u03a8", "sun": "\u00a4", "slashed": "\u00d8"
+    "thorn": "Þ",
+    "omega": "Ω",
+    "xi": "Ξ",
+    "section": "§",
+    "delta": "Δ",
+    "psi": "Ψ",
+    "sun": "¤",
+    "slashed": "Ø"
   },
   "_stations": "Camp stations. PLACEHOLDER art borrowed from decor: there are no NPCs or counters on this sheet.",
   "stations": {

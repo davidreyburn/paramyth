@@ -106,11 +106,19 @@ export function innerCornerKey(nb) {
 // how a wooden barrel stays wooden at every depth: the stratum remap is for
 // architecture, which should read as the region it is in, and not for objects,
 // which are made of a material and carry it around with them.
-export function drawsFor(pack, name, tx, ty, neighbours) {
+//
+// `ground` is the room's own ground, which an overlay's or a connected tile's
+// base of "GROUND" means: GRASS on the Field, FLOOR below (the default).
+export function drawsFor(pack, name, tx, ty, neighbours, ground = 'FLOOR') {
   const def = pack.tiles[name];
   if (!def) return null;
   const k = def.shade === undefined ? 1 : def.shade;
   const t = def.tone;
+  const baseOf = () => {
+    if (!def.base) return [];
+    const b = def.base === 'GROUND' ? ground : def.base;
+    return b === name ? [] : (drawsFor(pack, b, tx, ty, neighbours, ground) || []);
+  };
   if (def.kind === 'variants') {
     const c = variantFor(def.cells, tx, ty);
     return [[c[0], c[1], c[2], k, t]];
@@ -119,15 +127,14 @@ export function drawsFor(pack, name, tx, ty, neighbours) {
     if (def.inner) {
       const dk = innerCornerKey(neighbours);
       const off = dk && def.inner[dk];
-      if (off) return [[def.sheet, def.origin[0] + off[0], def.origin[1] + off[1], k, t]];
+      if (off) return [...baseOf(), [def.sheet, def.origin[0] + off[0], def.origin[1] + off[1], k, t]];
     }
     const [ox, oy] = ninesliceOffset(neighbours[0], neighbours[1], neighbours[2], neighbours[3]);
-    return [[def.sheet, def.origin[0] + ox, def.origin[1] + oy, k, t]];
+    return [...baseOf(), [def.sheet, def.origin[0] + ox, def.origin[1] + oy, k, t]];
   }
   if (def.kind === 'overlay') {
-    const base = def.base ? drawsFor(pack, def.base, tx, ty, neighbours) : [];
     const c = variantFor(def.cells, tx, ty);
-    return [...(base || []), [c[0], c[1], c[2], k, t]];
+    return [...baseOf(), [c[0], c[1], c[2], k, t]];
   }
   return null;
 }

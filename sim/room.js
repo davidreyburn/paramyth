@@ -76,7 +76,8 @@ export function roomView(s) {
   for (const k of s.broken) {
     if (!k.startsWith(here)) continue;
     if (grid === pure) grid = pure.slice();
-    grid[Number(k.slice(here.length))] = T.FLOOR;
+    // What a cap opens becomes the ground it stood on: grass on the Field.
+    grid[Number(k.slice(here.length))] = roomTiles(s.seed, s.site, s.floor, s.room).archetype === 'field' ? T.GRASS : T.FLOOR;
   }
 
   // Where furniture was blasted, as tiles of this room. The floor, remembered.

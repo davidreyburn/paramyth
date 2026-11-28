@@ -11,7 +11,7 @@ import { blastOf, forceOn, isContainer, isPortable, isWeapon } from '../core/ite
 import { roomView, thingsIn, keyAt } from './room.js';
 import { FACE } from './carry.js';
 import { impulse, steer, PLAYER_ID } from './space.js';
-import { roomTiles, insideOf, T, COLS, ROWS, TILE, solidTile } from '../core/gen.js';
+import { roomTiles, insideOf, T, COLS, ROWS, TILE, solidTile, breakable } from '../core/gen.js';
 import { hchance } from '../core/addr.js';
 import { FOE } from '../core/foes.js';
 
@@ -111,7 +111,7 @@ export function fuseStep(s, apply) {
     // tiles in the delta: the world stays pure, the change stays small.
     const { grid } = roomTiles(s.seed, c.site, c.floor, c.room);
     for (let t = 0; t < grid.length; t++) {
-      if (grid[t] !== T.RUBBLE) continue;
+      if (!breakable(grid[t])) continue;
       const cx = ((t % COLS) * TILE + TILE / 2) * UNITS, cy = (((t / COLS) | 0) * TILE + TILE / 2) * UNITS;
       if (Math.abs(cx - c.x) > r || Math.abs(cy - c.y) > r) continue;
       const k = brokenKey(c.site, c.floor, c.room, t);

@@ -117,10 +117,14 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
   };
 
   const FLAT = { FLOOR: '#2b2521', WALL: '#4a443f', RUBBLE: '#736d6a', SARC: '#b1afa8', NICHE: '#16130f',
-                 STAIR_D: '#d77000', STAIR_U: '#e5cba6', GRASS: '#3d4a2a' };
+                 STAIR_D: '#d77000', STAIR_U: '#e5cba6', GRASS: '#3d4a2a',
+                 BANK: '#4a5a30', OUTCROP: '#6b655e', RUIN: '#8a857a', FENCE: '#6b4a24' };
 
   function room(s, tone) {
     const grid = gridOf(s);
+    // The ground an overlay or a connected solid stands on: grass on the
+    // Field, floor below and in the camp.
+    const ground = roomTiles(s.seed, s.site, s.floor, s.room).archetype === 'field' ? 'GRASS' : 'FLOOR';
     const at = (tx, ty) => (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS ? -1 : grid[ty * COLS + tx]);
     host.fill(0, HUD, W, H - HUD, 0);
     for (let ty = 0; ty < ROWS; ty++)
@@ -132,7 +136,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
           const same = (nx, ny) => { const o = at(nx, ny); return o === -1 || o === t; };
           const draws = drawsFor(pack, name, tx, ty, [
             same(tx, ty - 1), same(tx + 1, ty), same(tx, ty + 1), same(tx - 1, ty),
-            same(tx - 1, ty - 1), same(tx + 1, ty - 1), same(tx + 1, ty + 1), same(tx - 1, ty + 1)]);
+            same(tx - 1, ty - 1), same(tx + 1, ty - 1), same(tx + 1, ty + 1), same(tx - 1, ty + 1)], ground);
           for (const [sheet, gx, gy, shade, fixed] of draws || [])
             drew = cell(sheet, gx, gy, shadeTone(fixed || tone, shade), x, y) || drew;
         }
@@ -580,7 +584,8 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
         host.fill(x, y, RW, RH, ui('#16130f'));
         for (let i = 0; i < g.length; i++) {
           const t = g[i], hex = t === T.STAIR_D ? P.ember : t === T.STAIR_U ? P.parchment
-                              : t === T.WALL ? '#5a534c' : t === T.RUBBLE || t === T.SARC ? '#3a342e' : null;
+                              : t === T.WALL || t === T.RUIN ? '#5a534c' : t === T.BANK ? '#3f4a2c' : t === T.FENCE ? '#6b4a24'
+                              : t === T.RUBBLE || t === T.SARC || t === T.OUTCROP ? '#3a342e' : null;
           if (hex) host.fill(x + (i % COLS) * K, y + ((i / COLS) | 0) * K, K, K, ui(hex));
         }
       } else {

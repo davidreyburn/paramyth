@@ -316,5 +316,22 @@ if (spot) {
   }
 }
 
+// --- the world's edge holds ------------------------------------------------------
+// The Field's edge was a line of rubble, and a cap breaks rubble: a cap set
+// against the end of the world opened it (plans/field-terrain.md). The edge is
+// a bank now, and nothing a cap does changes it.
+{
+  const s = createState(SEED);
+  s.site = 0; s.floor = -1; s.room = 1;                     // a Field room on the north row: its north edge is the world's
+  s.x = (5 * TILE + TILE / 2) * UNITS; s.y = (1 * TILE + TILE / 2) * UNITS; s.facing = 0;
+  enterRoom(s); s.foes = []; s.hp = 1000;
+  s.equipped.tool = { kind: 'bcap', key: 'issue:0:0:1' };
+  const edge = (t) => t < COLS;                             // row 0
+  ok('the Field room has a closed north edge to test', [...Array(COLS).keys()].every((x) => solidTile(roomTiles(SEED, 0, -1, 1).grid[x])));
+  press(s, VERB.TOOL); wait(s, CAP.fuse + 4);
+  const opened = s.broken.filter((k) => k.startsWith('0:-1:1:') && edge(Number(k.split(':')[3])));
+  ok('a cap against the end of the world breaks none of it', opened.length === 0, opened.length ? `opened ${opened.join(' ')}` : 'held');
+}
+
 console.log(failures ? `\n  ${failures} failed\n` : '\n  all tool gates passed\n');
 process.exit(failures ? 1 : 0);

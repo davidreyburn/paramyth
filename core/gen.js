@@ -7,7 +7,7 @@ import { campRoom } from './camp.js';
 
 // The grid's shape lives in grid.js so authored places can share it without a
 // circular import. Re-exported here because everything already reads it from gen.
-export { TILE, COLS, ROWS, T, solidTile, groundTile } from './grid.js';
+export { TILE, COLS, ROWS, T, solidTile, groundTile, breakable } from './grid.js';
 import { TILE, COLS, ROWS, T, solidTile, groundTile } from './grid.js';
 
 // Floors below zero are the surface. -1 is the Field above every mausoleum: a
@@ -371,9 +371,11 @@ function fieldRoom(seed, site, room, plan) {
   // is open its whole length: crossing is walking, not a doorway. Corners are
   // always solid so nothing leaves diagonally into a room that is not there.
   const openN = gy > 0, openS = gy + 1 < GH, openW = gx > 0, openE = gx + 1 < GW;
-  for (let x = 0; x < COLS; x++) { if (!openN) g[x] = T.RUBBLE; if (!openS) g[(ROWS - 1) * COLS + x] = T.RUBBLE; }
-  for (let y = 0; y < ROWS; y++) { if (!openW) g[y * COLS] = T.RUBBLE; if (!openE) g[y * COLS + COLS - 1] = T.RUBBLE; }
-  for (const c of [0, COLS - 1, (ROWS - 1) * COLS, ROWS * COLS - 1]) g[c] = T.RUBBLE;
+  // An earth bank, not boulders: the edge used to be rubble, and a cap opened
+  // the end of the world (plans/field-terrain.md).
+  for (let x = 0; x < COLS; x++) { if (!openN) g[x] = T.BANK; if (!openS) g[(ROWS - 1) * COLS + x] = T.BANK; }
+  for (let y = 0; y < ROWS; y++) { if (!openW) g[y * COLS] = T.BANK; if (!openE) g[y * COLS + COLS - 1] = T.BANK; }
+  for (const c of [0, COLS - 1, (ROWS - 1) * COLS, ROWS * COLS - 1]) g[c] = T.BANK;
 
   const mouth = plan.stairDown === room;
   const cx = COLS >> 1, cy = ROWS >> 1;
@@ -389,14 +391,14 @@ function fieldRoom(seed, site, room, plan) {
     const x0 = hrange(3, COLS - 4 - w, seed, site, room, i, 0xf1e3), y0 = hrange(2, ROWS - 3 - hgt, seed, site, room, i, 0xf1e4);
     for (let y = y0; y < y0 + hgt; y++)
       for (let x = x0; x < x0 + w; x++)
-        if (!nearMouth(x, y)) g[y * COLS + x] = monument ? T.WALL : T.RUBBLE;
+        if (!nearMouth(x, y)) g[y * COLS + x] = monument ? T.RUIN : T.OUTCROP;
   }
 
   if (mouth) {
     for (let r = 0; r < MOUTH.length; r++)
       for (let c = 0; c < MOUTH[r].length; c++) {
         const ch = MOUTH[r][c], i = (cy - 3 + r) * COLS + (cx - 2 + c);
-        g[i] = ch === '#' ? T.WALL : ch === '>' ? T.STAIR_D : T.GRASS;
+        g[i] = ch === '#' ? T.RUIN : ch === '>' ? T.STAIR_D : T.GRASS;   // dressed stone, as the monuments
       }
   }
 
