@@ -121,8 +121,8 @@ export function carry(grid, bodies, b) {
 // Tile coordinates of a subpixel position. One definition, because three
 // different roundings of the same idea is how a prompt and a button disagree.
 export const tileOf = (x, y) => [Math.floor(x / (TILE*UNITS)), Math.floor(y / (TILE*UNITS))];
-export const centreOf = (tile) =>
-  ({ x: ((tile % COLS) * TILE + TILE/2) * UNITS, y: (((tile / COLS) | 0) * TILE + TILE/2) * UNITS });
+export const centreOf = (tile, w = COLS) =>
+  ({ x: ((tile % w) * TILE + TILE/2) * UNITS, y: (((tile / w) | 0) * TILE + TILE/2) * UNITS });
 export const inBounds = (tx, ty) => tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS;
 
 // What you walk around, as boxes. Taken items stop blocking, so this is derived

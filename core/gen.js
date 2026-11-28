@@ -7,8 +7,8 @@ import { campRoom } from './camp.js';
 
 // The grid's shape lives in grid.js so authored places can share it without a
 // circular import. Re-exported here because everything already reads it from gen.
-export { TILE, COLS, ROWS, T, solidTile, groundTile, breakable } from './grid.js';
-import { TILE, COLS, ROWS, T, solidTile, groundTile } from './grid.js';
+export { TILE, COLS, ROWS, T, solidTile, groundTile, breakable, sized, gw, gh } from './grid.js';
+import { TILE, COLS, ROWS, T, solidTile, groundTile, sized, gw, gh, hollow } from './grid.js';
 
 // Floors below zero are the surface. -1 is the Field: one floor above every
 // mausoleum (plans/the-wide-field.md), 9 x 7 rooms with the Company Camp at the
@@ -29,9 +29,11 @@ export const GW = 3, GH = 2;                 // room grid per floor below
 // generators unreachable — see case-study-log 2026-09-22. Tints are pushed far
 // apart because the atlas could not distinguish the first two.
 export const ERAS = [
-  { name:'Recent',      tint:'#7a6242', arch:['vestibule','salvage-cut'] },
-  { name:'War Dead',    tint:'#6b7355', arch:['crypt-hall','niche-gallery'] },
-  { name:'Imperial',    tint:'#4a5f7a', arch:['hero-tomb','reliquary'] },
+  // Small rooms (plans/large-rooms.md): a tunnel or a chamber, dark round it,
+  // about one room in five, listed twice-over against the rest to weight it.
+  { name:'Recent',      tint:'#7a6242', arch:['vestibule','vestibule','salvage-cut','salvage-cut','tunnel'] },
+  { name:'War Dead',    tint:'#6b7355', arch:['crypt-hall','crypt-hall','niche-gallery','niche-gallery','chamber'] },
+  { name:'Imperial',    tint:'#4a5f7a', arch:['hero-tomb','hero-tomb','reliquary','reliquary','chamber'] },
   { name:'Lost Empire', tint:'#6b4a72', arch:['ascension-chamber','warden-post'] },
 ];
 
@@ -100,7 +102,7 @@ export function floorPlan(seed, site, floor) {
   }
 
   return {
-    shape, cells, links, w: GW,
+    shape, cells, links, w: GW, h: GH, spans: {},
     stairDown: stairDownCell(seed, site, floor),
     stairUp: stairUpCell(seed, site, floor),
     era: eraFor(absDepth(floor)),
@@ -120,6 +122,17 @@ export function linksFor(plan, room) {
   return plan.links.filter((l) => l[0] === room || l[1] === room);
 }
 
+// The open part of a small room, [x0, y0, x1, y1]: a 3 x 3 junction at the
+// centre for a tunnel, a 5-9 x 4-6 room for a chamber, set a little off centre.
+function smallSpace(archetype, seed, site, floor, room) {
+  const cx = COLS >> 1, cy = ROWS >> 1;
+  if (archetype === 'tunnel') return [cx - 1, cy - 1, cx + 1, cy + 1];
+  const w = hrange(5, 9, seed, site, floor, room, 0x5ca1), hh = hrange(4, 6, seed, site, floor, room, 0x5ca2);
+  const ox = hrange(-1, 1, seed, site, floor, room, 0x5ca3), oy = hrange(-1, 1, seed, site, floor, room, 0x5ca4);
+  const x0 = Math.max(2, Math.min(COLS - 2 - w, cx - (w >> 1) + ox)), y0 = Math.max(2, Math.min(ROWS - 2 - hh, cy - (hh >> 1) + oy));
+  return [x0, y0, x0 + w - 1, y0 + hh - 1];
+}
+
 function carve(g, archetype, seed, site, floor, room) {
   const set = (x, y, t) => { if (x>0 && y>0 && x<COLS-1 && y<ROWS-1) g[y*COLS+x] = t; };
   // A pillar is a 2x2 mass, which the nine-slice renders as four outer corners
@@ -128,6 +141,17 @@ function carve(g, archetype, seed, site, floor, room) {
   const k = [seed, site, floor, room];
 
   switch (archetype) {
+    // Small rooms: the screen is mostly rock. A tunnel is a junction the
+    // doorways' passages meet at; a chamber is a room smaller than the screen.
+    // The passages are carved after the doors (roomTiles), the rock hollowed
+    // to void after that.
+    case 'tunnel':
+    case 'chamber': {
+      for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) g[y * COLS + x] = T.WALL;
+      const [x0, y0, x1, y1] = smallSpace(archetype, ...k);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) set(x, y, T.FLOOR);
+      break;
+    }
     case 'vestibule':
       for (let n = 0; n < 14; n++)
         set(hrange(2, COLS-3, ...k, n, 1), hrange(2, ROWS-3, ...k, n, 2), T.RUBBLE);
@@ -204,6 +228,7 @@ function carve(g, archetype, seed, site, floor, room) {
 
 // The room's main walkable component, seeded from its most central floor tile.
 function mainSpace(g) {
+  const W_ = gw(g), H_ = gh(g);
   // The LARGEST open region, not the one nearest the centre: a feature can
   // wall a one-tile pocket at the centre, and the stairs then went into it,
   // sealed (found when rooms shrank to the Brick's screen; latent before).
@@ -214,11 +239,11 @@ function mainSpace(g) {
     let size = 0; label[s] = n;
     const st = [s];
     while (st.length) {
-      const i = st.pop(), x = i % COLS, y = (i / COLS) | 0; size++;
+      const i = st.pop(), x = i % W_, y = (i / W_) | 0; size++;
       for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
         const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-        const j = ny * COLS + nx;
+        if (nx < 0 || ny < 0 || nx >= W_ || ny >= H_) continue;
+        const j = ny * W_ + nx;
         if (label[j] >= 0 || solidTile(g[j])) continue;
         label[j] = n; st.push(j);
       }
@@ -289,6 +314,31 @@ export function roomTiles(seed, site, floor, room) {
     }
   }
 
+  // A small room's doorways reach its space by passages: in from the edge,
+  // then along to the space's centre row or column. Each doorway tile carves
+  // its own, so passages come out as wide as the door.
+  const small = archetype === 'tunnel' || archetype === 'chamber';
+  if (small) {
+    const [x0, y0, x1, y1] = smallSpace(archetype, seed, site, floor, room);
+    const mx = (x0 + x1) >> 1, my = (y0 + y1) >> 1;
+    // A tunnel's passage is one tile wide (its doorway's first tile carves it,
+    // the second opens beside it); a chamber's is as wide as its door.
+    for (const d of doors.filter((_, k) => archetype === 'chamber' || k % 2 === 0)) {
+      let x = d.i % COLS, y = (d.i / COLS) | 0;
+      const inside = (xx, yy) => xx >= x0 && xx <= x1 && yy >= y0 && yy <= y1;
+      // In from the edge, one step, then straight for the space.
+      x += d.dx; y += d.dy;
+      while (!inside(x, y) && x > 0 && y > 0 && x < COLS - 1 && y < ROWS - 1) {
+        g[y * COLS + x] = T.FLOOR;
+        if (d.dx && x !== mx && !(y >= y0 && y <= y1 && x >= x0 && x <= x1)) {
+          if ((d.dx > 0 && x < x0) || (d.dx < 0 && x > x1)) x += d.dx; else y += Math.sign(my - y) || 1;
+        } else if (d.dy && y !== my) {
+          if ((d.dy > 0 && y < y0) || (d.dy < 0 && y > y1)) y += d.dy; else x += Math.sign(mx - x) || 1;
+        } else { x += Math.sign(mx - x); y += Math.sign(my - y); if (!Math.sign(mx - x) && !Math.sign(my - y)) break; }
+      }
+    }
+  }
+
   let reach = mainSpace(g);
   for (const d of doors) {
     if (reach[d.i]) continue;
@@ -304,6 +354,8 @@ export function roomTiles(seed, site, floor, room) {
   }
 
   demoteStrays();
+  // The rock round a small room is void: walls only where it meets the floor.
+  if (small) { const hol = hollow(g); for (let i = 0; i < g.length; i++) g[i] = hol[i]; }
 
   // Stairs go on a real floor tile, never stamped over whatever was carved
   // there. Deterministic scan from a hashed start, so the spot is stable.
@@ -383,15 +435,39 @@ export function fieldMouths(seed) {
 export const mouthOf = (seed, site) => (fieldMouths(seed).find((m) => m.site === site) || { room: -1 }).room;
 export const siteAt = (seed, room) => { const m = fieldMouths(seed).find((x) => x.room === room); return m ? m.site : -1; };
 
+// The camp is the first room larger than a screen (plans/large-rooms.md): it
+// covers three cells, one above and one below its own, and the camera scrolls.
+export const FIELD_SPANS = { [FIELD_CAMP]: { x: FW >> 1, y: (FH >> 1) - 1, cw: 1, ch: 3 } };
+const FIELD_ROOMS = FIELD_CELLS.filter((c) => {
+  const b = FIELD_SPANS[FIELD_CAMP];
+  return c === FIELD_CAMP || !(fx(c) >= b.x && fx(c) < b.x + b.cw && fy(c) >= b.y && fy(c) < b.y + b.ch);
+});
+
 export function fieldPlan(seed) {
-  const links = [];
-  for (const i of FIELD_CELLS) {
-    if (fx(i) + 1 < FW) links.push([i, i + 1, 'h']);
-    if (fy(i) + 1 < FH) links.push([i, i + FW, 'v']);
+  const plan = { shape: FIELD_CELLS.map(() => 1), cells: FIELD_ROOMS, links: [], w: FW, h: FH, spans: FIELD_SPANS,
+                 mouths: fieldMouths(seed), stairDown: -1, stairUp: -1, era: FIELD_ERA, camp: FIELD_CAMP };
+  // Links between ROOMS, from cell adjacency: a span's cells are its room's.
+  const seen = new Set();
+  for (const i of FIELD_CELLS) for (const [j, axis] of [[i + 1, 'h'], [i + FW, 'v']]) {
+    if ((axis === 'h' && fx(i) + 1 >= FW) || (axis === 'v' && fy(i) + 1 >= FH)) continue;
+    const a = ownerOf(plan, i), b = ownerOf(plan, j);
+    if (a < 0 || b < 0 || a === b) continue;
+    const key = a < b ? `${a}|${b}|${axis}` : `${b}|${a}|${axis}`;
+    if (!seen.has(key)) { seen.add(key); plan.links.push([Math.min(a, b), Math.max(a, b), axis]); }
   }
-  const mouths = fieldMouths(seed);
-  return { shape: FIELD_CELLS.map(() => 1), cells: FIELD_CELLS, links, w: FW, mouths,
-           stairDown: -1, stairUp: -1, era: FIELD_ERA, camp: FIELD_CAMP };
+  return plan;
+}
+
+// A room's place on its floor's grid, in cells: where it starts, and how many
+// cells across and down it covers. One cell for nearly every room.
+export const boxOf = (plan, room) => (plan.spans && plan.spans[room]) || { x: room % plan.w, y: (room / plan.w) | 0, cw: 1, ch: 1 };
+// The room a cell belongs to, or -1 when the floor has nothing there.
+export function ownerOf(plan, cell) {
+  if (plan.cells.includes(cell)) return cell;
+  const x = cell % plan.w, y = (cell / plan.w) | 0;
+  for (const [r, b] of Object.entries(plan.spans || {}))
+    if (x >= b.x && x < b.x + b.cw && y >= b.y && y < b.y + b.ch) return Number(r);
+  return -1;
 }
 
 // The mausoleum's face: a small walled front with the stairs inside and the
@@ -578,7 +654,7 @@ const BUILD = {
 };
 
 export const isSolid = (grid, tx, ty) =>
-  tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS ? solidTile(grid[ty*COLS + tx]) : false;
+  tx >= 0 && ty >= 0 && tx < gw(grid) && ty < gh(grid) ? solidTile(grid[ty * gw(grid) + tx]) : false;
 
 
 // ---------------------------------------------------------------------------
@@ -589,11 +665,12 @@ export const isSolid = (grid, tx, ty) =>
 const contentsMemo = new Map();
 
 function freeFloorTile(grid, start, used, reach) {
-  const n = COLS * ROWS;
+  const W_ = gw(grid), H_ = gh(grid);
+  const n = W_ * H_;
   for (let k = 0; k < n; k++) {
     const i = (start + k) % n;
-    const x = i % COLS, y = (i / COLS) | 0;
-    if (x < 2 || y < 2 || x >= COLS - 2 || y >= ROWS - 2) continue;
+    const x = i % W_, y = (i / W_) | 0;
+    if (x < 2 || y < 2 || x >= W_ - 2 || y >= H_ - 2) continue;
     if (grid[i] !== T.FLOOR || used.has(i)) continue;
     if (reach && !reach[i]) continue;          // never in a sealed pocket
     return i;
@@ -609,14 +686,15 @@ function freeFloorTile(grid, start, used, reach) {
 // happen is a player sealed on a floor with no route to a door or a stair,
 // because nothing in the game can yet undo that.
 function keepsWayOut(grid, protect, blockedSet, extra) {
+  const W_ = gw(grid), H_ = gh(grid);
   if (!protect.length) return true;
   const shut = (i) => solidTile(grid[i]) || blockedSet.has(i) || i === extra;
 
-  const cx = COLS >> 1, cy = ROWS >> 1;
+  const cx = W_ >> 1, cy = H_ >> 1;
   let start = -1, bd = Infinity;
   for (let i = 0; i < grid.length; i++) {
     if (shut(i)) continue;
-    const d = Math.abs((i % COLS) - cx) + Math.abs(((i / COLS) | 0) - cy);
+    const d = Math.abs((i % W_) - cx) + Math.abs(((i / W_) | 0) - cy);
     if (d < bd) { bd = d; start = i; }
   }
   if (start < 0) return false;
@@ -625,11 +703,11 @@ function keepsWayOut(grid, protect, blockedSet, extra) {
   seen[start] = 1;
   const st = [start];
   while (st.length) {
-    const i = st.pop(), x = i % COLS, y = (i / COLS) | 0;
+    const i = st.pop(), x = i % W_, y = (i / W_) | 0;
     for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
       const nx = x + dx, ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-      const j = ny * COLS + nx;
+      if (nx < 0 || ny < 0 || nx >= W_ || ny >= H_) continue;
+      const j = ny * W_ + nx;
       if (seen[j] || shut(j)) continue;
       seen[j] = 1; st.push(j);
     }
@@ -649,8 +727,13 @@ export function contentsOf(seed, site, floor, room) {
   // On the Field, salvage lies only in ruins (on their flagged floor, which is
   // what freeFloorTile looks for), and more of it toward the rot.
   const ring = floor < 0 ? fieldRing(room) : null;
+  // A small room holds little: a tunnel's junction at most one thing, a
+  // chamber a few (plans/large-rooms.md).
+  const arch = floor < 0 ? null : roomTiles(seed, site, floor, room).archetype;
   const n = floor < 0 ? hrange(ring === 'near' ? 1 : 2, ring === 'outer' ? 5 : 3, seed, site, floor, room, 0xc000)
-                      : hrange(2, 6, seed, site, floor, room, 0xc000);
+          : arch === 'tunnel' ? hrange(0, 1, seed, site, floor, room, 0xc000)
+          : arch === 'chamber' ? hrange(1, 3, seed, site, floor, room, 0xc000)
+          : hrange(2, 6, seed, site, floor, room, 0xc000);
   const used = new Set();      // tiles already holding something
   const choke = new Set();     // tiles a solid thing may never stand on
   const solids = new Set();    // solid placements so far

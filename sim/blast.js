@@ -11,7 +11,7 @@ import { blastOf, forceOn, isContainer, isPortable, isWeapon } from '../core/ite
 import { roomView, thingsIn, keyAt } from './room.js';
 import { FACE } from './carry.js';
 import { impulse, steer, PLAYER_ID } from './space.js';
-import { roomTiles, insideOf, T, COLS, ROWS, TILE, solidTile, breakable } from '../core/gen.js';
+import { roomTiles, insideOf, T, COLS, ROWS, TILE, solidTile, breakable, gw, gh } from '../core/gen.js';
 import { hchance } from '../core/addr.js';
 import { FOE } from '../core/foes.js';
 
@@ -30,7 +30,7 @@ export function plantAt(s) {
   const grid = roomView(s).grid;
   const x = s.x + fx * TILE * UNITS, y = s.y + fy * TILE * UNITS;
   const tx = Math.floor(x / (TILE * UNITS)), ty = Math.floor(y / (TILE * UNITS));
-  const ahead = tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS && !solidTile(grid[ty * COLS + tx]);
+  const ahead = tx >= 0 && ty >= 0 && tx < gw(grid) && ty < gh(grid) && !solidTile(grid[ty * gw(grid) + tx]);
   return ahead ? { x, y } : { x: s.x, y: s.y };
 }
 
@@ -47,8 +47,9 @@ export function plant(s, ref) {
 // three leaves its first thing lying where it stood, history intact.
 function breakThings(s, c, r) {
   const taken = new Set(s.taken);
+  const W = gw(roomTiles(s.seed, c.site, c.floor, c.room).grid);
   for (const it of thingsIn(s, c.site, c.floor, c.room, taken)) {
-    const cx = ((it.tile % COLS) * TILE + TILE / 2) * UNITS, cy = (((it.tile / COLS) | 0) * TILE + TILE / 2) * UNITS;
+    const cx = ((it.tile % W) * TILE + TILE / 2) * UNITS, cy = (((it.tile / W) | 0) * TILE + TILE / 2) * UNITS;
     if (Math.abs(cx - c.x) > r || Math.abs(cy - c.y) > r) continue;
     if (forceOn(it.kind) !== 'breaks') continue;
 
@@ -112,7 +113,7 @@ export function fuseStep(s, apply) {
     const { grid } = roomTiles(s.seed, c.site, c.floor, c.room);
     for (let t = 0; t < grid.length; t++) {
       if (!breakable(grid[t])) continue;
-      const cx = ((t % COLS) * TILE + TILE / 2) * UNITS, cy = (((t / COLS) | 0) * TILE + TILE / 2) * UNITS;
+      const cx = ((t % gw(grid)) * TILE + TILE / 2) * UNITS, cy = (((t / gw(grid)) | 0) * TILE + TILE / 2) * UNITS;
       if (Math.abs(cx - c.x) > r || Math.abs(cy - c.y) > r) continue;
       const k = brokenKey(c.site, c.floor, c.room, t);
       if (!s.broken.includes(k)) s.broken.push(k);

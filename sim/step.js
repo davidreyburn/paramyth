@@ -5,7 +5,7 @@
 import { VERB, hasVerb } from './frame.js';
 import { UNITS, spawnIn, MAX_HP, SWING_TICKS, POP_TICKS, REMAINS_FADE, DODGE_COOLDOWN, swingPhase, dodgePhase, dodgeTable, lampStep, friendly } from './state.js';
 import { plant, fuseStep } from './blast.js';
-import { roomTiles, floorPlan, floorCount, CAMP, FIELD_CAMP, groundTile, COLS, ROWS, TILE, GW, T, mouthOf, siteAt } from '../core/gen.js';
+import { roomTiles, floorPlan, floorCount, CAMP, FIELD_CAMP, groundTile, COLS, ROWS, TILE, GW, T, mouthOf, siteAt, gw, gh, boxOf, ownerOf } from '../core/gen.js';
 import { isContainer, isPortable, isWeapon, bulkOf, SLOTS, slotOf, blastOf, KIND } from '../core/items.js';
 import { reachable, stairUnder, stationAt, visible, containerItems, dropTile, gridOf } from './room.js';
 import { carriedBulk, tier, mostFragile, bestWeapon, equippedRefs, BULK_BUDGET, STASH_SLOTS, PACK_COLS, PACK_ROWS, CONT_COLS, CONT_ROWS, STASH_COLS } from './carry.js';
@@ -26,7 +26,6 @@ export { solidBodies, solidTiles };
 
 export const SPEED = 288, SPEED_DIAG = 204;   // diag = round(SPEED * 0.7071)
 const SPRINT_NUM = 5, SPRINT_DEN = 3;
-const RW = COLS * TILE * UNITS, RH = ROWS * TILE * UNITS;
 
 // The encumbrance table from design/combat-and-tools.md, which had never been
 // implemented: `tier()` existed and changed nothing. It matters now, because it
@@ -51,12 +50,13 @@ function rise(s) {
   const cap = rot > grid.length * 0.4 ? 4 : 2;
   if (s.foes.filter((f) => f.kind === 'shambler').length >= cap) return;
   const px = Math.floor(s.x / (TILE * UNITS)), py = Math.floor(s.y / (TILE * UNITS));
+  const W = gw(grid), H = gh(grid);
   const n = grid.length, start = hrangeTick(s, n);
   for (let k = 0; k < n; k++) {
-    const t = (start + k) % n, x = t % COLS, y = (t / COLS) | 0;
+    const t = (start + k) % n, x = t % W, y = (t / W) | 0;
     if (grid[t] !== T.ROT || !reach[t] || Math.abs(x - px) + Math.abs(y - py) < 4) continue;
-    if (x < 1 || y < 1 || x >= COLS - 1 || y >= ROWS - 1) continue;
-    const p = centreOf(t), id = `rise:${s.room}:${s.tick}`;
+    if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) continue;
+    const p = centreOf(t, W), id = `rise:${s.room}:${s.tick}`;
     s.foes.push({ id, kind: 'shambler', x: p.x, y: p.y, hp: FOE.shambler.hp, mode: 'circle', modeAt: s.tick,
                   spin: spinOf(s.seed, id), aimX: 0, aimY: 0, vx: 0, vy: 0 });
     s.pops.push({ x: p.x, y: p.y, at: s.tick, kind: 'shambler' });   // it breaks the surface
@@ -68,7 +68,7 @@ const hrangeTick = (s, n) => ((Math.imul(s.room + 1, 2654435761) ^ Math.imul(s.t
 
 const tileUnder = (grid, x, y) => {
   const tx = Math.floor(x / (TILE*UNITS)), ty = Math.floor(y / (TILE*UNITS));
-  return tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS ? grid[ty*COLS + tx] : T.WALL;
+  return tx >= 0 && ty >= 0 && tx < gw(grid) && ty < gh(grid) ? grid[ty * gw(grid) + tx] : T.WALL;
 };
 
 // You arrive STANDING ON the stair that answers the one you took. Landing at
@@ -91,8 +91,8 @@ function enterFloor(s, floor) {
   for (let i = 0; i < grid.length; i++) if (grid[i] === want) { at = i; break; }
 
   if (at >= 0) {
-    s.x = ((at % COLS) * TILE + TILE / 2) * UNITS;
-    s.y = (((at / COLS) | 0) * TILE + TILE / 2) * UNITS;
+    s.x = ((at % gw(grid)) * TILE + TILE / 2) * UNITS;
+    s.y = (((at / gw(grid)) | 0) * TILE + TILE / 2) * UNITS;
   } else {
     const p = spawnIn(s.seed, s.site, s.floor, s.room);
     s.x = p.x; s.y = p.y;
@@ -149,7 +149,7 @@ export function enterRoom(s) {
   s.foes = foesOf(s.seed, s.site, s.floor, s.room)
     .filter((f) => !slain.has(f.id))
     .map((f) => {
-      const p = centreOf(f.tile);
+      const p = centreOf(f.tile, gw(roomTiles(s.seed, s.site, s.floor, s.room).grid));
       // The machine's state, per plans/foe-behaviour.md: asleep, circle,
       // lunge, recover, stagger. `aim` is where a lunge is going; `spin` is
       // which way round it circles. All delta, all hashed.
@@ -167,14 +167,15 @@ export function enterRoom(s) {
     if (!blocked(grid, others, f.x, f.y)) continue;
     const tx = Math.floor(f.x / (TILE*UNITS)), ty = Math.floor(f.y / (TILE*UNITS));
     let moved = false;
-    for (let r = 1; r < Math.max(COLS, ROWS) && !moved; r++)
+    const W = gw(grid), H = gh(grid);
+    for (let r = 1; r < Math.max(W, H) && !moved; r++)
       for (let ddy = -r; ddy <= r && !moved; ddy++)
         for (let ddx = -r; ddx <= r && !moved; ddx++) {
           if (Math.max(Math.abs(ddx), Math.abs(ddy)) !== r) continue;
           const x = tx + ddx, y = ty + ddy;
-          if (x < 1 || y < 1 || x >= COLS-1 || y >= ROWS-1) continue;
-          const p = centreOf(y * COLS + x);
-          if (!groundTile(grid[y*COLS + x]) || blocked(grid, others, p.x, p.y)) continue;
+          if (x < 1 || y < 1 || x >= W-1 || y >= H-1) continue;
+          const p = centreOf(y * W + x, W);
+          if (!groundTile(grid[y*W + x]) || blocked(grid, others, p.x, p.y)) continue;
           f.x = p.x; f.y = p.y; moved = true;
         }
   }
@@ -188,7 +189,7 @@ function die(s) {
   // scattered: a corpse is a place, and the reason for the next run.
   // The wielded blade first: it is the thing a blast on your bones may spare.
   const items = [...SLOTS.map((k) => s.equipped[k]).filter(Boolean), ...s.carried];
-  const tile = Math.floor(s.y / (TILE * UNITS)) * COLS + Math.floor(s.x / (TILE * UNITS));
+  const tile = Math.floor(s.y / (TILE * UNITS)) * gw(gridOf(s)) + Math.floor(s.x / (TILE * UNITS));
   s.remains.push({ site: s.site, floor: s.floor, room: s.room, tile, at: s.tick, items });
   s.carried = [];
   for (const slot of SLOTS) s.equipped[slot] = null;
@@ -495,27 +496,42 @@ export function step(s, frame, systems = []) {
 
   // Leaving the room. The border is solid except where a link opens it, so
   // crossing the bounds is only possible through a real doorway.
+  // Leaving the room, worked in FLOOR coordinates (plans/large-rooms.md): a
+  // room covers one cell of its floor's grid or, for a set piece, several. The
+  // point just past the edge falls in some cell; that cell's room is where you
+  // go, at the same place on the floor. Refused, and held at the edge, when
+  // there is no room there or you would land in something solid.
   const plan = floorPlan(s.seed, s.site, s.floor);
-  const w = plan.w || GW;
-  // A move is to the room really beside you: room - 1 from a row's west end
-  // is the end of the row above, which a solid border used to hide.
-  const go = (next, ax, val, sameRow) => {
-    if (!plan.cells.includes(next)) return false;
-    if (sameRow && ((next / w) | 0) !== ((s.room / w) | 0)) return false;
-    s.room = next; s[ax] = val; s.moves++;
+  const here = gridOf(s), RWr = gw(here) * TILE * UNITS, RHr = gh(here) * TILE * UNITS;
+  const CW = COLS * TILE * UNITS, CH = ROWS * TILE * UNITS;
+  const cross = (ax) => {
+    const box = boxOf(plan, s.room);
+    const wx = box.x * CW + s.x, wy = box.y * CH + s.y;
+    const cx = Math.floor(wx / CW), cy = Math.floor(wy / CH);
+    if (cx < 0 || cy < 0 || cx >= plan.w || cy >= (plan.h || GH)) return false;
+    const next = ownerOf(plan, cy * plan.w + cx);
+    if (next < 0 || next === s.room) return false;
+    const nb = boxOf(plan, next);
+    const ng = roomTiles(s.seed, s.site, s.floor, next).grid;
+    let nx = wx - nb.x * CW, ny = wy - nb.y * CH;
+    // In just past the edge you came through, as a single room always put you.
+    if (ax === 'x') nx = s.x < 0 ? gw(ng) * TILE * UNITS - HALF - UNITS : HALF + UNITS;
+    else ny = s.y < 0 ? gh(ng) * TILE * UNITS - HALF - UNITS : HALF + UNITS;
+    if (blocked(ng, [], nx, ny)) return false;
+    s.room = next; s.x = nx; s.y = ny; s.moves++;
     enterRoom(s);
     return true;
   };
-  if (s.x < 0)       go(s.room - 1, 'x', RW - HALF - UNITS, true) || (s.x = HALF);
-  else if (s.x > RW) go(s.room + 1, 'x', HALF + UNITS, true)      || (s.x = RW - HALF);
-  if (s.y < 0)       go(s.room - w, 'y', RH - HALF - UNITS)       || (s.y = HALF);
-  else if (s.y > RH) go(s.room + w, 'y', HALF + UNITS)            || (s.y = RH - HALF);
+  if (s.x < 0)        cross('x') || (s.x = HALF);
+  else if (s.x > RWr) cross('x') || (s.x = RWr - HALF);
+  if (s.y < 0)        cross('y') || (s.y = HALF);
+  else if (s.y > RHr) cross('y') || (s.y = RHr - HALF);
 
   // Standing on rot. The first touch says so; then every ROT_TICKS it takes a
   // point of health, for as long as you stay on it.
   const underfoot = (() => {
     const g = gridOf(s), tx = Math.floor(s.x / (TILE * UNITS)), ty = Math.floor(s.y / (TILE * UNITS));
-    return tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS ? g[ty * COLS + tx] : -1;
+    return tx >= 0 && ty >= 0 && tx < gw(g) && ty < gh(g) ? g[ty * gw(g) + tx] : -1;
   })();
   if (underfoot === T.ROT) {
     if (s.rotAt < 0) { s.rotAt = s.tick; s.say = { text: 'The ground is rotten', at: s.tick }; }

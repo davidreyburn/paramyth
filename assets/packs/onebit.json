@@ -580,6 +580,10 @@
         "dark": "#24060f"
       },
       "_": "Deep rot: the world's edge on the Field, too thick to cross. Its lesions are the brightest rot."
+    },
+    "VOID": {
+      "kind": "void",
+      "_": "Nothing: solid and drawn as the dark (plans/large-rooms.md). The mass between a house's rooms, the dark round a tunnel. No art, by design."
     }
   },
   "player": {

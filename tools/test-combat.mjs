@@ -371,7 +371,7 @@ function openGround() {
   // And the engine must actually apply it — the tiers changed nothing until now.
   const den = denRoom();
   const runs = [4, 19].map((bulk) => {
-    const s = delve(den.floor, den.room);
+    const s = openGround();                          // open ground: a wall ahead measures the wall
     s.foes = [];
     // The issued blade is already in the row at bulk 3; keys make up the rest.
     s.carried = Array.from({ length: bulk - 3 }, (_, i) => ref('key', i));
@@ -635,7 +635,7 @@ let runFrom;
   // so the old test would have gone silently harmless.
   {
     const at = (gap) => {
-      const s = delve(den.floor, den.room);
+      const s = openGround();                        // room to close the gap in, east of you
       const f = s.foes[0];
       f.mode = 'lunge'; f.modeAt = s.tick - FOE.dog.lungeWindup; f.aimX = s.x; f.aimY = s.y; s.hurtAt = -9999;
       f.x = s.x + gap; f.y = s.y;
@@ -1278,14 +1278,15 @@ let runFrom;
 
   // Walls and dogs stop a roll; nothing overlaps.
   {
-    // In the camp's hall, two tiles east of the building's west wall.
+    // In the camp's house, on the row that runs wall to wall, two tiles east
+    // of its west wall (core/camp.js).
     const s = createState(SEED); s.hp = 1000; s.foes = [];
-    s.x = (4 * TILE + TILE / 2) * UNITS; s.y = (7 * TILE + TILE / 2) * UNITS; s.facing = 3;
+    s.x = (3 * TILE + TILE / 2) * UNITS; s.y = (7 * TILE + TILE / 2) * UNITS; s.facing = 3;
     step(s, both(VERB.LEFT, VERB.DODGE), SYSTEMS);
     let inWall = false;
     const { gridOf } = await import('../sim/room.js');
     for (let i = 0; i < ROLL.ticks; i++) { step(s, 0, SYSTEMS); if (solidTile(gridOf(s)[Math.floor(s.y / (TILE * UNITS)) * COLS + Math.floor((s.x - HALF) / (TILE * UNITS))])) inWall = true; }
-    ok('a roll into a wall stops at it and never overlaps it', !inWall && s.x >= 3 * TILE * UNITS + HALF, `${(s.x / UNITS).toFixed(1)}px`);
+    ok('a roll into a wall stops at it and never overlaps it', !inWall && s.x >= TILE * UNITS + HALF, `${(s.x / UNITS).toFixed(1)}px`);
   }
 
   // Load: laden rolls shorter; overloaded backsteps, and says so.

@@ -280,7 +280,9 @@ ok('generation writes nothing to disk', true, 'pure functions; memo is in-memory
     const seed = SEED + w * 7919;
     worlds++;
     const plan = fieldPlan(seed);
-    if (plan.cells.length === FW * FH && FIELD_CAMP === ((FH >> 1) * FW + (FW >> 1)) && fieldRing(FIELD_CAMP) === 'camp') shaped++;
+    // 9 x 7 cells; the camp covers three of them (plans/large-rooms.md), so 61 rooms.
+    const covered = Object.values(plan.spans).reduce((n, b) => n + b.cw * b.ch - 1, 0);
+    if (plan.cells.length === FW * FH - covered && covered === 2 && FIELD_CAMP === ((FH >> 1) * FW + (FW >> 1)) && fieldRing(FIELD_CAMP) === 'camp') shaped++;
     const mouths = fieldMouths(seed);
     if (mouths.length === MOUTHS && mouths.every((m, k) => m.site === k && fieldRing(m.room) === 'far')) placed++;
     if (mouths.every((m) => mouths.every((o) => o === m || !near(m.room, o.room)))) spaced++;
@@ -320,7 +322,7 @@ ok('generation writes nothing to disk', true, 'pure functions; memo is in-memory
     if (allEdges) edgesOpen++;
     if (allWalkable) walkable++;
   }
-  ok('the Field is 9 x 7 rooms with the camp at its centre', shaped === worlds, `${shaped}/${worlds}`);
+  ok('the Field is 9 x 7 cells with the camp at its centre, three cells tall', shaped === worlds, `${shaped}/${worlds}`);
   ok('six mouths, one per site, in the far ring', placed === worlds, `${placed}/${worlds}`);
   ok('no two mouths in neighbouring rooms', spaced === worlds, `${spaced}/${worlds}`);
   ok('and every mouth’s stairs are reachable', mouthReach === worlds, `${mouthReach}/${worlds}`);

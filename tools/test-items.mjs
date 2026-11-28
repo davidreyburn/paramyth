@@ -27,7 +27,9 @@ const refs = (...kinds) => kinds.map((k, i) => ref(k, i));
 const delve = (site = 0, floor = 0, room = null) => {
   const s = createState(SEED);
   s.site = site; s.floor = floor;
-  s.room = room !== null ? room : floorPlan(SEED, site, floor).cells[0];
+  // The first room that is not a tunnel: a tunnel's junction may hold nothing,
+  // and these gates want a room with things in it to stand in.
+  s.room = room !== null ? room : floorPlan(SEED, site, floor).cells.find((c) => roomTiles(SEED, site, floor, c).archetype !== 'tunnel');
   const p = spawnIn(SEED, s.site, s.floor, s.room);
   s.x = p.x; s.y = p.y;
   return s;
@@ -39,10 +41,10 @@ const delve = (site = 0, floor = 0, room = null) => {
   for (let s = 0; s < 40; s++)
     for (let f = 0; f < floorCount(SEED, s); f++)
       for (const r of floorPlan(SEED, s, f).cells) {
-        const { grid } = roomTiles(SEED, s, f, r);
+        const { grid, archetype } = roomTiles(SEED, s, f, r);
         const cs = contentsOf(SEED, s, f, r);
         rooms++; total += cs.length;
-        if (!cs.length) empty++;
+        if (!cs.length && archetype !== 'tunnel') empty++;     // a tunnel may hold nothing (plans/large-rooms.md)
         const seen = new Set();
         for (const c of cs) {
           if (solidTile(grid[c.tile])) offFloor++;
@@ -50,7 +52,7 @@ const delve = (site = 0, floor = 0, room = null) => {
           seen.add(c.tile);
         }
       }
-  ok('every room holds something', empty === 0, `${rooms} rooms, ${total} placements, ${empty} empty`);
+  ok('every room but a tunnel holds something', empty === 0, `${rooms} rooms, ${total} placements, ${empty} empty`);
   ok('nothing is placed inside solid tiles', offFloor === 0, `${offFloor} off-floor`);
   ok('nothing is placed on top of anything else', overlap === 0, `${overlap} overlaps`);
   ok('placement is pure', JSON.stringify(contentsOf(SEED,3,1,1)) === JSON.stringify(contentsOf(SEED,3,1,1)));
@@ -434,7 +436,14 @@ const delve = (site = 0, floor = 0, room = null) => {
         rooms++;
 
         const open = (i) => !solidTile(g[i]) && !solids.has(i);
+        // Flood from a doorway: what must hold is that every way out reaches
+        // every other, not that the first open tile in reading order does.
         let start = -1;
+        for (const [a, b, axis] of linksFor(plan, room)) {
+          const p = exitAt(SEED, site, f, a, b, axis), [lo] = pair(a, b);
+          start = axis === 'h' ? p*C + (room === lo ? C-1 : 0) : (room === lo ? R-1 : 0)*C + p;
+          break;
+        }
         for (let i = 0; i < g.length && start < 0; i++) if (open(i)) start = i;
         if (start < 0) continue;
         const seen = new Uint8Array(g.length); seen[start] = 1;
@@ -813,6 +822,16 @@ const delve = (site = 0, floor = 0, room = null) => {
   const { putDown } = await import('../sim/step.js');
   const { HALF, centreOf } = await import('../sim/space.js');
   const s = delve();
+  // Somewhere with clear floor to the east, so walking off is the only question.
+  {
+    const g = roomTiles(SEED, s.site, s.floor, s.room).grid, used = new Set(visible(s).map((c) => c.tile));
+    const clear = (i) => g[i] === T.FLOOR && !used.has(i);
+    for (let i = 0; i < g.length; i++) {
+      const x = i % COLS;
+      if (x < 2 || x > COLS - 6 || ![0, 1, 2, 3].every((k) => clear(i + k))) continue;
+      const c = centreOf(i); s.x = c.x; s.y = c.y; break;
+    }
+  }
   s.carried = [ref('table')];
   ok('a table can be put down where you stand', putDown(s, 0) && s.dropped.length === 1);
   const d = s.dropped[0];

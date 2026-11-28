@@ -18,7 +18,7 @@ const ok = (name, cond, detail = '') => {
 const pack = JSON.parse(await readFile(new URL('../assets/packs/onebit.json', import.meta.url)));
 
 const names = Object.keys(T);
-const KINDS = ['variants', 'nineslice', 'overlay'];
+const KINDS = ['variants', 'nineslice', 'overlay', 'void'];   // void: drawn as the dark, no cells
 
 const missing = names.filter((n) => !pack.tiles[n]);
 ok('pack covers every tile type the generator can emit', missing.length === 0,
@@ -32,7 +32,7 @@ ok('every type declares a known kind', badKind.length === 0,
    badKind.map(([n, d]) => `${n}:${d.kind}`).join(', '));
 
 // Cells: variants and overlay need at least one; every cell names a real sheet.
-const cellDefs = Object.entries(pack.tiles).filter(([, d]) => d.kind !== 'nineslice');
+const cellDefs = Object.entries(pack.tiles).filter(([, d]) => d.kind !== 'nineslice' && d.kind !== 'void');
 const noCells = cellDefs.filter(([, d]) => !d.cells || !d.cells.length);
 ok('every cell-based type has at least one variant', noCells.length === 0,
    noCells.map(([n]) => n).join(', '));
@@ -159,7 +159,9 @@ ok('flicker is defined and bounded', FLICKER.pulse > 0 && FLICKER.pulse < 0.25 &
 // corner?" The diagonal is what makes it a corner.
 {
   const plan = floorPlan(0x1594, 0, 0);
-  const g = roomTiles(0x1594, 0, 0, plan.cells[0]).grid;
+  // A room that fills its screen: a tunnel's or a chamber's corners are void.
+  const full = plan.cells.find((c) => !['tunnel', 'chamber'].includes(roomTiles(0x1594, 0, 0, c).archetype));
+  const g = roomTiles(0x1594, 0, 0, full).grid;
   const at = (x, y) => (x < 0 || y < 0 || x >= COLS || y >= ROWS ? -1 : g[y*COLS + x]);
   const nb = (x, y) => {
     const t = g[y*COLS + x];

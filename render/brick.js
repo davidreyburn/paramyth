@@ -7,7 +7,7 @@
 // both. What differs is only how a tinted cell is made: here a cell is stored
 // once as light/dark/clear and given two colour numbers when it is drawn.
 
-import { roomTiles, floorCount, floorPlan, fieldPlan, GW, FIELD_CAMP, COLS, ROWS, TILE, T, solidTile } from '../core/gen.js';
+import { roomTiles, floorCount, floorPlan, fieldPlan, GW, FIELD_CAMP, COLS, ROWS, TILE, T, solidTile, gw, gh, boxOf } from '../core/gen.js';
 import { UNITS, surface, MAX_HP, saying, px, lampVec, friendly, swingPhase, dodgePhase, dodgeTable, FADE_TICKS, POP_TICKS, REMAINS_FADE } from '../sim/state.js';
 import { FOE } from '../core/foes.js';
 import { blastOf } from '../core/items.js';
@@ -123,19 +123,23 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
                  STAIR_D: '#d77000', STAIR_U: '#e5cba6', GRASS: '#3d4a2a',
                  BANK: '#4a5a30', OUTCROP: '#6b655e', RUIN: '#8a857a', FENCE: '#6b4a24',
                  TRACK: '#7a6a4f', ROOF: '#6b4530', FACADE: '#9a907e', DOOR: '#6b4a24', COPSE: '#3e5428',
-                 ROT: '#6a0a32', DEEPROT: '#2a0614' };
+                 ROT: '#6a0a32', DEEPROT: '#2a0614', VOID: '#000000' };
 
   function room(s, tone) {
-    const grid = gridOf(s);
+    const grid = gridOf(s), W_ = gw(grid), H_ = gh(grid);
     // The ground an overlay or a connected solid stands on: grass on the
     // Field, floor below and in the camp.
     const ground = roomTiles(s.seed, s.site, s.floor, s.room).archetype === 'field' ? 'GRASS' : 'FLOOR';
-    const at = (tx, ty) => (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS ? -1 : grid[ty * COLS + tx]);
-    host.fill(0, HUD, W, H - HUD, 0);
-    for (let ty = 0; ty < ROWS; ty++)
-      for (let tx = 0; tx < COLS; tx++) {
-        const t = grid[ty * COLS + tx], name = NAME[t] || 'FLOOR';
-        const x = tx * TILE, y = HUD + ty * TILE;
+    const at = (tx, ty) => (tx < 0 || ty < 0 || tx >= W_ || ty >= H_ ? -1 : grid[ty * W_ + tx]);
+    // Into the room surface, the room's own size, in room pixels: drawn once,
+    // and the camera's window copied out of it every frame (plans/large-rooms.md).
+    host.room(W_ * TILE, H_ * TILE);
+    host.target(1);
+    host.fill(0, 0, W_ * TILE, H_ * TILE, 0);
+    for (let ty = 0; ty < H_; ty++)
+      for (let tx = 0; tx < W_; tx++) {
+        const t = grid[ty * W_ + tx], name = NAME[t] || 'FLOOR';
+        const x = tx * TILE, y = ty * TILE;
         let drew = false;
         if (pack) {
           // Rot frays into grass, not against stone: for rot, a solid neighbour is more rot.
@@ -154,15 +158,16 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     // Scars: where a cap broke furniture. Part of the kept room, like the floor.
     const def = pack && pack.decals && pack.decals.scar;
     if (def) for (const tile of roomView(s).scars) {
-      const tx = tile % COLS, ty = (tile / COLS) | 0;
+      const tx = tile % W_, ty = (tile / W_) | 0;
       const [sheet, gx, gy] = variantFor(def.cells, tx, ty);
-      cell(sheet, gx, gy, shadeTone(def.tone || tone, def.shade === undefined ? 1 : def.shade), tx * TILE, HUD + ty * TILE);
+      cell(sheet, gx, gy, shadeTone(def.tone || tone, def.shade === undefined ? 1 : def.shade), tx * TILE, ty * TILE);
     }
+    host.target(0);
   }
 
   function things(s, tone) {
     for (const c of visible(s)) {
-      const tx = c.tile % COLS, ty = (c.tile / COLS) | 0, x = tx * TILE, y = HUD + ty * TILE;
+      const W_ = gw(gridOf(s)), tx = c.tile % W_, ty = (c.tile / W_) | 0, x = OX + tx * TILE, y = OY + ty * TILE;
       const def = pack && pack.items && pack.items[c.kind];
       if (def) {
         const list = c.open && def.opened ? def.opened : def.cells;
@@ -174,22 +179,26 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     }
     if (surface(s) && s.room === FIELD_CAMP && pack && pack.stations)
       for (const st of campStations()) {
-        const tx = st.tile % COLS, ty = (st.tile / COLS) | 0;
+        const tx = st.tile % gw(gridOf(s)), ty = (st.tile / gw(gridOf(s))) | 0;
         const keeper = KEEPER[st.kind];
         if (keeper && actors[keeper.id]) {
-          host.blit(keeper.id, tx * TILE, HUD + ty * TILE, 0, colour(keeper.tone.light), colour(keeper.tone.dark));
+          host.blit(keeper.id, OX + tx * TILE, OY + ty * TILE, 0, colour(keeper.tone.light), colour(keeper.tone.dark));
           continue;
         }
         const def = pack.stations[st.kind];
         if (!def) continue;
         const [sheet, gx, gy] = variantFor(def.cells, tx, ty);
-        cell(sheet, gx, gy, def.tone || tone, tx * TILE, HUD + ty * TILE);
+        cell(sheet, gx, gy, def.tone || tone, OX + tx * TILE, OY + ty * TILE);
       }
   }
 
   function actor(id, x, y, flip, tone) {
-    host.blit(id, x - 10, HUD + y - 14, flip ? 1 : 0, colour(tone.light), colour(tone.dark));
+    host.blit(id, OX + x - 10, OY + y - 14, flip ? 1 : 0, colour(tone.light), colour(tone.dark));
   }
+
+  // The camera, and the offset from room pixels to the screen's canvas: set
+  // each frame by draw(). For a one-screen room it is (0, HUD), as always.
+  let camX = 0, camY = 0, OX = 0, OY = HUD;
 
   // --- the world's moving parts: the browser's, as sprites and dither ------------
   // Every one is a function of the state (mode, modeAt, tick), so two draws of
@@ -201,7 +210,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
   };
   // A sprite whose feet stay put while it is squashed or stretched.
   const stand = (id, x, y, w, hh, flip, tone, level = 16) =>
-    host.blitEx(id, x - (w >> 1), HUD + y + 6 - hh, w, hh, flip ? 1 : 0, colour(tone.light), colour(tone.dark), level);
+    host.blitEx(id, OX + x - (w >> 1), OY + y + 6 - hh, w, hh, flip ? 1 : 0, colour(tone.light), colour(tone.dark), level);
 
   // Spores over the rot: pale-green motes rising from about one rotten tile in
   // six, each on its own beat. The palette's one cold-bright colour, drawn in
@@ -209,14 +218,14 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
   // wrong from across a room (design/palette.md). A function of the tick.
   function spores(s) {
     if (s.floor >= 0) return;
-    const g = gridOf(s), c = ui(P.spore);
+    const g = gridOf(s), c = ui(P.spore), W_ = gw(g);
     for (let i = 0; i < g.length; i++) {
       if (g[i] !== T.ROT) continue;
       const k = h(s.seed, i, 0x5b0e);
       if (k % 6) continue;
       const life = 48, age = (s.tick + (k >> 3)) % life;
-      const x = (i % COLS) * TILE + 4 + ((k >> 7) % 12) + (((age >> 3) + (k >> 11)) % 3) - 1;
-      const y = HUD + ((i / COLS) | 0) * TILE + 16 - (age >> 1);
+      const x = OX + (i % W_) * TILE + 4 + ((k >> 7) % 12) + (((age >> 3) + (k >> 11)) % 3) - 1;
+      const y = OY + ((i / W_) | 0) * TILE + 16 - (age >> 1);
       if (age < life - 4) host.fill(x, y, 1, 1, c);
     }
   }
@@ -225,7 +234,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
   function auras(s) {
     for (const r of s.remains) {
       if (r.gone || r.site !== s.site || r.floor !== s.floor || r.room !== s.room) continue;
-      const cx = (r.tile % COLS) * TILE + (TILE >> 1), cy = HUD + ((r.tile / COLS) | 0) * TILE + (TILE >> 1);
+      const W_ = gw(gridOf(s)), cx = OX + (r.tile % W_) * TILE + (TILE >> 1), cy = OY + ((r.tile / W_) | 0) * TILE + (TILE >> 1);
       let level = 3 + (((s.tick / 24) | 0) % 3);
       if (r.fadeAt) level = Math.max(0, Math.round(level * (1 - (s.tick - r.fadeAt) / REMAINS_FADE)));
       if (!level) continue;
@@ -242,7 +251,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
       const def = blastOf(c.kind); if (!def) continue;
       const age = s.tick - c.at, left = def.fuse - age;
       const on = left <= 12 ? (age & 1) === 0 : ((age >> 3) & 1) === 0;
-      const x = Math.round(px(c.x)), y = HUD + Math.round(px(c.y));
+      const x = OX + Math.round(px(c.x)), y = OY + Math.round(px(c.y));
       host.fill(x - 2, y - 2, 5, 5, 0);
       host.fill(x - 1, y - 1, 3, 3, colour(on ? P.ember : P.lanternDeep));
     }
@@ -269,7 +278,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
       if (crouch) {
         const x0 = Math.round(px(f.x)), y0 = Math.round(px(f.y)), x1 = Math.round(px(f.aimX)), y1 = Math.round(px(f.aimY));
         const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-        for (let d = 8; d < n; d += 6) dot(x0 + Math.round(((x1 - x0) * d) / n), HUD + y0 + Math.round(((y1 - y0) * d) / n), P.lanternDeep);
+        for (let d = 8; d < n; d += 6) dot(OX + x0 + Math.round(((x1 - x0) * d) / n), OY + y0 + Math.round(((y1 - y0) * d) / n), P.lanternDeep);
       }
       const facingLeft = dash ? f.aimX < f.x : s.x < f.x;
       // Moving modes stride, each foe off its own beat so a pack does not march.
@@ -292,7 +301,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
       if (age < 0 || age >= POP_TICKS) continue;
       const art = pack && pack.foes && pack.foes[p.kind];
       const hex = (art && art.pop) || P.rot;
-      const cx = Math.round(px(p.x)), cy = HUD + Math.round(px(p.y)), r = 2 + age * 2, broken = age >= POP_TICKS / 2;
+      const cx = OX + Math.round(px(p.x)), cy = OY + Math.round(px(p.y)), r = 2 + age * 2, broken = age >= POP_TICKS / 2;
       let x = r, y = 0, err = 1 - r, i = 0;
       const put = (dx, dy) => { if (!broken || (i++ & 1) === 0) dot(cx + dx, cy + dy, hex); };
       while (x >= y) {
@@ -308,8 +317,8 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     if (swingPhase(s) !== 'active') return;
     const b = hitBox(s);
     const x0 = Math.round(px(b.x0)), y0 = Math.round(px(b.y0)), w = Math.round(px(b.x1)) - x0, hh = Math.round(px(b.y1)) - y0;
-    host.dither(x0, HUD + y0, w, hh, colour(P.parchment), 5);
-    outline(x0, HUD + y0, w, hh, P.parchment);
+    host.dither(OX + x0, OY + y0, w, hh, colour(P.parchment), 5);
+    outline(OX + x0, OY + y0, w, hh, P.parchment);
   }
 
   // The blast: its box for exactly the ticks it hurts, bright, then thinning.
@@ -317,8 +326,8 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     for (const b of liveBlasts(s)) {
       const age = s.tick - b.at;
       const x0 = Math.round(px(b.x - b.r)), y0 = Math.round(px(b.y - b.r)), w = Math.round(px(2 * b.r));
-      host.dither(x0, HUD + y0, w, w, colour(P.ember), age < 2 ? 10 : Math.max(2, 6 - ((age - 2) >> 1)));
-      outline(x0, HUD + y0, w, w, age < 2 ? P.parchment : P.ember);
+      host.dither(OX + x0, OY + y0, w, w, colour(P.ember), age < 2 ? 10 : Math.max(2, 6 - ((age - 2) >> 1)));
+      outline(OX + x0, OY + y0, w, w, age < 2 ? P.parchment : P.ember);
     }
   }
 
@@ -342,7 +351,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
       for (let i = 0; i < 6; i++) {
         const along = h(s.seed, d.at, i, 0xd0d6e) % Math.max(1, span), side = (h(s.seed, d.at, i, 0xd0d6f) % 7) - 3;
         if (((s.tick + i) & 1) === 0)
-          dot(Math.round(px(s.x) - (ux * along) / 256 + (uy * side) / 256), HUD + Math.round(px(s.y) - (uy * along) / 256 - (ux * side) / 256), P.parchment);
+          dot(OX + Math.round(px(s.x) - (ux * along) / 256 + (uy * side) / 256), OY + Math.round(px(s.y) - (uy * along) / 256 - (ux * side) / 256), P.parchment);
       }
     }
     let w = 20, hh = 20, body = id, bob = 0;
@@ -369,7 +378,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     const chunk = (s.tick / (60 / FLICKER.hz)) | 0;
     const pulse = 1 + ((h(chunk, 0x11) % 201) / 100 - 1) * FLICKER.pulse;
     const [fx, fy] = lampVec(s.lampDir);
-    host.lamp(1, px(s.x), HUD + px(s.y), px(s.lamp) * pulse, fx, fy, LAMP_BACK, chunk, FLICKER.edge, HUD);
+    host.lamp(1, OX + px(s.x), OY + px(s.y), px(s.lamp) * pulse, fx, fy, LAMP_BACK, chunk, FLICKER.edge, HUD);
   }
 
   // The room's tiles are a function of its address and its grid (rubble breaks),
@@ -392,8 +401,14 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     const key = roomKey(s);
     // Above ground the room's own pair is lifted toward day, as the browser
     // does; things keep their colours (core/palette.js, SURFACE_LIFT).
-    if (key !== kept) { room(s, shadeTone(tone, surface(s) ? SURFACE_LIFT : 1)); host.keep(); kept = key; }
-    else host.restore();
+    if (key !== kept) { room(s, shadeTone(tone, surface(s) ? SURFACE_LIFT : 1)); kept = key; }
+    // The camera: centred on you and held inside the room; a room the size of
+    // the screen never moves it. A room smaller than the screen sits centred.
+    const g = gridOf(s), RWp = gw(g) * TILE, RHp = gh(g) * TILE, VW = W, VH = H - HUD;
+    const want = (p, room, view) => room <= view ? -((view - room) >> 1) : Math.max(0, Math.min(room - view, Math.round(p) - (view >> 1)));
+    camX = want(px(s.x), RWp, VW); camY = want(px(s.y), RHp, VH);
+    OX = -camX; OY = HUD - camY;
+    host.restore(camX, camY, HUD);
     auras(s);
     things(s, tone);
     spores(s);
@@ -598,10 +613,12 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     const VW = Math.min(w, 5), VH = Math.min(total, 4);
     const ox = Math.max(0, Math.min(w - VW, (s.room % w) - (VW >> 1)));
     const oy = Math.max(0, Math.min(total - VH, ((s.room / w) | 0) - (VH >> 1)));
-    const inView = (c) => { const cx = c % w - ox, cy = ((c / w) | 0) - oy; return cx >= 0 && cy >= 0 && cx < VW && cy < VH; };
+    // A room is its box of cells (a set piece covers several): in view if any part is.
+    const inView = (c) => { const b = boxOf(plan, c); return b.x + b.cw > ox && b.y + b.ch > oy && b.x < ox + VW && b.y < oy + VH; };
+    const sizeOf = (c) => { const b = boxOf(plan, c); return [b.cw * RW + (b.cw - 1) * GAP, b.ch * RH + (b.ch - 1) * GAP]; };
     const mw = VW * RW + (VW - 1) * GAP, mh = VH * RH + (VH - 1) * GAP;
     const x0 = (W - mw) >> 1, y0 = HUD + 20 + ((H - HUD - 40 - mh) >> 1);
-    const at = (c) => [x0 + (c % w - ox) * (RW + GAP), y0 + (((c / w) | 0) - oy) * (RH + GAP)];
+    const at = (c) => { const b = boxOf(plan, c); return [x0 + (b.x - ox) * (RW + GAP), y0 + (b.y - oy) * (RH + GAP)]; };
     const here = s.room, wanted = new Set(leads(s).map((l) => l.place));
     const seenHere = (c) => c === here || seen.has(`${s.site}:${s.floor}:${c}`);
     box(x0 - 8, y0 - 8, mw + 16, mh + 16, C.panel, C.rule);
@@ -614,29 +631,30 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     }
     for (const c of plan.cells) {
       if (!inView(c)) continue;
-      const [x, y] = at(c), mine = c === here;
+      const [x, y] = at(c), [bw, bh] = sizeOf(c), mine = c === here;
       if (seenHere(c)) {
-        const g = roomTiles(s.seed, s.site, s.floor, c).grid;
-        host.fill(x, y, RW, RH, ui('#16130f'));
+        const g = roomTiles(s.seed, s.site, s.floor, c).grid, gW = gw(g);
+        host.fill(x, y, bw, bh, ui('#16130f'));
         for (let i = 0; i < g.length; i++) {
           const t = g[i], hex = t === T.STAIR_D ? P.ember : t === T.STAIR_U ? P.parchment
                               : t === T.WALL || t === T.RUIN ? '#5a534c' : t === T.BANK ? '#3f4a2c' : t === T.FENCE ? '#6b4a24'
                               : t === T.ROOF || t === T.FACADE || t === T.DOOR ? '#6b4530' : t === T.COPSE ? '#2f4220' : t === T.TRACK ? '#4a3f2e'
                               : t === T.ROT ? '#6a0a32' : t === T.DEEPROT ? '#3a0618'
-                              : t === T.RUBBLE || t === T.SARC || t === T.OUTCROP ? '#3a342e' : null;
-          if (hex) host.fill(x + (i % COLS) * K, y + ((i / COLS) | 0) * K, K, K, ui(hex));
+                              : t === T.RUBBLE || t === T.SARC || t === T.OUTCROP ? '#3a342e' : t === T.VOID ? '#000000' : null;
+          if (hex) host.fill(x + (i % gW) * K * bw / (gW * K), y + ((i / gW) | 0) * K * bh / (gh(g) * K), K, K, ui(hex));
         }
       } else {
-        host.fill(x, y, RW, RH, ui('#0c0b09'));
-        sayMid('body', y + ((RH - fonts.body.h) >> 1), '?', C.faint, x + (RW >> 1));
+        host.fill(x, y, bw, bh, ui('#0c0b09'));
+        sayMid('body', y + ((bh - fonts.body.h) >> 1), '?', C.faint, x + (bw >> 1));
       }
       const edge = mine ? C.lamp : C.edge;
-      host.fill(x, y, RW, 1, ui(edge)); host.fill(x, y + RH - 1, RW, 1, ui(edge));
-      host.fill(x, y, 1, RH, ui(edge)); host.fill(x + RW - 1, y, 1, RH, ui(edge));
-      if (wanted.has(`${s.site}:${s.floor}:${c}`)) say('status', x + RW - fonts.status.w - 1, y + 1, '*', C.lamp);
-      if (s.floor < 0 && c === FIELD_CAMP) sayMid('label', y + RH - fonts.label.h - 1, 'camp', C.dim, x + (RW >> 1));
+      host.fill(x, y, bw, 1, ui(edge)); host.fill(x, y + bh - 1, bw, 1, ui(edge));
+      host.fill(x, y, 1, bh, ui(edge)); host.fill(x + bw - 1, y, 1, bh, ui(edge));
+      if (wanted.has(`${s.site}:${s.floor}:${c}`)) say('status', x + bw - fonts.status.w - 1, y + 1, '*', C.lamp);
+      if (s.floor < 0 && c === FIELD_CAMP) sayMid('label', y + bh - fonts.label.h - 1, 'camp', C.dim, x + (bw >> 1));
       if (mine) {
-        const px_ = x + Math.round(px(s.x) * K / TILE), py_ = y + Math.round(px(s.y) * K / TILE);
+        const g = gridOf(s);
+        const px_ = x + Math.round(px(s.x) * bw / (gw(g) * TILE)), py_ = y + Math.round(px(s.y) * bh / (gh(g) * TILE));
         host.fill(px_ - 2, py_ - 2, 5, 5, ui('#000000')); host.fill(px_ - 1, py_ - 1, 3, 3, ui(C.text));
       }
     }

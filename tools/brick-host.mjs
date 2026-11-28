@@ -23,7 +23,11 @@ const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 const UI_FIRST = 192, BANDS = 6, LQ = 4, B_NONE = 4, B_DIM = 5;
 
 export function createHost({ pad = () => 0, now = () => performance.now(), log = () => {}, map = (p) => p, data = null } = {}) {
-  let cw = 0, ch = 0, cv = null, bg = null;
+  // Two surfaces, as the host has (plans/large-rooms.md): 0 the screen's
+  // canvas, 1 the room. Drawing goes to the target; snapshots are surface 0.
+  const S = [{ w: 0, h: 0, px: null }, { w: 0, h: 0, px: null }];
+  let tgt = 0, cw = 0, ch = 0, cv = null;
+  const aim = (n) => { tgt = n; cw = S[n].w; ch = S[n].h; cv = S[n].px; };
   const base = new Uint32Array(256), pal = [...Array(BANDS)].map(() => new Uint32Array(256));
   const mix = [[0, 0, 0, 0, 256], [0, 0, 0, 0, 256], [0, 0, 0, 0, 256], [0, 0, 0, 0, 0], [0, 0, 0, 0, 256], [0, 0, 0, 0, 56]];
   const spr = [], fonts = [];
@@ -57,9 +61,19 @@ export function createHost({ pad = () => 0, now = () => performance.now(), log =
     writeFile: (p, s) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, s); return true; },
     removeFile: (p) => { try { unlinkSync(p); } catch {} return true; },
 
-    canvas(w, h) { cw = w; ch = h; cv = new Uint8Array(w * h); bg = new Uint8Array(w * h); gw = Math.ceil(w / LQ); gh = Math.ceil(h / LQ); grid = new Uint8Array(gw * gh).fill(B_NONE); },
-    keep() { bg.set(cv); },
-    restore() { cv.set(bg); },
+    canvas(w, h) {
+      S[0] = { w, h, px: new Uint8Array(w * h) }; S[1] = { w, h, px: new Uint8Array(w * h) }; aim(0);
+      gw = Math.ceil(w / LQ); gh = Math.ceil(h / LQ); grid = new Uint8Array(gw * gh).fill(B_NONE);
+    },
+    room(w, h) { if (S[1].w !== w || S[1].h !== h) S[1] = { w, h, px: new Uint8Array(w * h) }; if (tgt === 1) aim(1); },
+    target(n) { aim(n === 1 ? 1 : 0); },
+    restore(ox = 0, oy = 0, top = 0) {
+      const a = S[0], b = S[1];
+      for (let y = top; y < a.h; y++) for (let x = 0; x < a.w; x++) {
+        const rx = ox + x, ry = oy + y - top;
+        a.px[y * a.w + x] = rx >= 0 && ry >= 0 && rx < b.w && ry < b.h ? b.px[ry * b.w + rx] : 0;
+      }
+    },
     palette(i, c) { if (i < 0 || i > 255) throw new RangeError('palette index'); base[i] = c & 0xffffff; mixColour(i); },
     band(b, w, a, keep) { if (b < 0 || b >= BANDS) throw new RangeError('band'); mix[b] = [(w >> 16) & 255, (w >> 8) & 255, w & 255, a, keep]; for (let i = 0; i < 256; i++) mixColour(i); },
     fill(x, y, w, h, c) {
@@ -112,11 +126,12 @@ export function createHost({ pad = () => 0, now = () => performance.now(), log =
         grid[gy * gw + gx] = t2 <= lim[0] ? 0 : t2 <= lim[1] ? 1 : t2 <= e * e ? 2 : 3;
       }
     },
-    show() { return { write: 0, push: 0, pixels: cw * ch }; },
+    show() { aim(0); return { write: 0, push: 0, pixels: cw * ch }; },
     fbinfo: () => 'fb0: stand-in',
 
     // For gates and desktop renders: the canvas as the host composes it.
     snapshot() {
+      aim(0);
       const rgb = new Uint32Array(cw * ch);
       for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
         const i = y * cw + x, b = y >= top ? grid[((y - top) / LQ | 0) * gw + (x / LQ | 0)] : B_NONE;

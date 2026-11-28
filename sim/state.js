@@ -2,7 +2,7 @@
 // Positions are integers in subpixel UNITS, never floats — so the whole
 // movement path is exact arithmetic and replay holds on any device.
 
-import { roomTiles, floorPlan, FIELD_CAMP, groundTile, COLS, ROWS, TILE, T } from '../core/gen.js';
+import { roomTiles, floorPlan, FIELD_CAMP, groundTile, COLS, ROWS, TILE, T, gw, gh } from '../core/gen.js';
 
 export const UNITS = 256;
 export const px = (u) => u / UNITS;
@@ -110,12 +110,13 @@ export const swingPhase = (s) => {
 
 export function spawnIn(seed, site, floor, room) {
   const { grid, reach } = roomTiles(seed, site, floor, room);
-  const cx = COLS >> 1, cy = ROWS >> 1;
-  for (let r = 0; r < Math.max(COLS, ROWS); r++) {
+  const W = gw(grid), H = gh(grid);
+  const cx = W >> 1, cy = H >> 1;
+  for (let r = 0; r < Math.max(W, H); r++) {
     for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       const x = cx + dx, y = cy + dy;
-      if (x < 1 || y < 1 || x >= COLS-1 || y >= ROWS-1) continue;
-      if (groundTile(grid[y*COLS + x]) && reach[y*COLS + x])
+      if (x < 1 || y < 1 || x >= W-1 || y >= H-1) continue;
+      if (groundTile(grid[y*W + x]) && reach[y*W + x])
         return { x: (x*TILE + TILE/2) * UNITS, y: (y*TILE + TILE/2) * UNITS };
     }
   }

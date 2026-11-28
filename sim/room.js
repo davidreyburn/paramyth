@@ -6,7 +6,10 @@
 // One of four files that were `sim/interact.js` until 2026-09-25, when it had
 // grown to six questions in one place. This one answers: what is HERE?
 
-import { contentsOf, insideOf, roomTiles, groundTile, FIELD_CAMP, COLS, ROWS, TILE, T } from '../core/gen.js';
+import { contentsOf, insideOf, roomTiles, groundTile, FIELD_CAMP, COLS, ROWS, TILE, T, sized, gw, gh } from '../core/gen.js';
+
+// This room's width in tiles: one screen's for nearly every room (plans/large-rooms.md).
+const widthOf = (s) => gw(roomTiles(s.seed, s.site, s.floor, s.room).grid);
 import { campStations } from '../core/camp.js';
 import { isContainer, footOf, verbFor } from '../core/items.js';
 import { UNITS } from './state.js';
@@ -61,10 +64,11 @@ export function roomView(s) {
   const visible = thingsIn(s, s.site, s.floor, s.room, taken, opened);
 
   const bodies = [];
+  const W = widthOf(s);
   for (const c of visible) {
     const f = footOf(c.kind);
     if (!f) continue;
-    const tx = c.tile % COLS, ty = (c.tile / COLS) | 0;
+    const tx = c.tile % W, ty = (c.tile / W) | 0;
     bodies.push({ cx: (tx * TILE + TILE / 2) * UNITS, cy: (ty * TILE + TILE / 2) * UNITS, f: f * UNITS, tile: c.tile });
   }
 
@@ -75,7 +79,7 @@ export function roomView(s) {
   let grid = pure;
   for (const k of s.broken) {
     if (!k.startsWith(here)) continue;
-    if (grid === pure) grid = pure.slice();
+    if (grid === pure) grid = sized(pure.slice(), gw(pure), gh(pure));   // a copy keeps the room's size
     // What a cap opens becomes the ground it stood on: grass on the Field.
     grid[Number(k.slice(here.length))] = roomTiles(s.seed, s.site, s.floor, s.room).archetype === 'field' ? T.GRASS : T.FLOOR;
   }
@@ -95,18 +99,19 @@ export const gridOf = (s) => roomView(s).grid;
 // floor to it, searched in rings so the result is the same every replay.
 export function dropTile(s) {
   const { grid } = roomTiles(s.seed, s.site, s.floor, s.room);
+  const W = gw(grid), H = gh(grid);
   const used = new Set(roomView(s).visible.map((c) => c.tile));
   const tx = Math.floor(s.x / (TILE * UNITS)), ty = Math.floor(s.y / (TILE * UNITS));
   const free = (x, y) => {
-    if (x < 1 || y < 1 || x >= COLS - 1 || y >= ROWS - 1) return false;
-    const i = y * COLS + x;
+    if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return false;
+    const i = y * W + x;
     return groundTile(grid[i]) && !used.has(i);
   };
-  for (let r = 0; r < Math.max(COLS, ROWS); r++)
+  for (let r = 0; r < Math.max(W, H); r++)
     for (let dy = -r; dy <= r; dy++)
       for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-        if (free(tx + dx, ty + dy)) return (ty + dy) * COLS + (tx + dx);
+        if (free(tx + dx, ty + dy)) return (ty + dy) * W + (tx + dx);
       }
   return -1;
 }
@@ -129,11 +134,12 @@ export function containerItems(s, key) {
 export function reachable(s) {
   const px = Math.floor(s.x / (TILE * UNITS)), py = Math.floor(s.y / (TILE * UNITS));
   let best = null, bd = Infinity;
+  const W = widthOf(s);
 
   for (const c of visible(s)) {
     if (isContainer(c.kind) && c.open && !containerItems(s, c.key).length) continue;  // open and empty
     if (!verbFor(c.kind)) continue;                     // a fixture has no verb
-    const cx = c.tile % COLS, cy = (c.tile / COLS) | 0;
+    const cx = c.tile % W, cy = (c.tile / W) | 0;
     const d = Math.max(Math.abs(cx - px), Math.abs(cy - py));
     if (d > REACH) continue;
     const t = Math.abs(cx - px) + Math.abs(cy - py);
@@ -148,8 +154,8 @@ export function reachable(s) {
 export function stairUnder(s) {
   const { grid } = roomTiles(s.seed, s.site, s.floor, s.room);
   const tx = Math.floor(s.x / (TILE * UNITS)), ty = Math.floor(s.y / (TILE * UNITS));
-  if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return null;
-  const t = grid[ty * COLS + tx];
+  if (tx < 0 || ty < 0 || tx >= gw(grid) || ty >= gh(grid)) return null;
+  const t = grid[ty * gw(grid) + tx];
   return t === T.STAIR_D ? 'down' : t === T.STAIR_U ? 'up' : null;
 }
 
@@ -160,7 +166,7 @@ export function stationAt(s) {
   const px = Math.floor(s.x / (TILE * UNITS)), py = Math.floor(s.y / (TILE * UNITS));
   let best = null, bd = Infinity;
   for (const st of campStations()) {
-    const cx = st.tile % COLS, cy = (st.tile / COLS) | 0;
+    const cx = st.tile % widthOf(s), cy = (st.tile / widthOf(s)) | 0;
     const d = Math.max(Math.abs(cx - px), Math.abs(cy - py));
     if (d > 1) continue;
     const t = Math.abs(cx - px) + Math.abs(cy - py);

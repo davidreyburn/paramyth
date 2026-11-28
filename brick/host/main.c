@@ -316,7 +316,13 @@ static JSValue h_close(JSContext *ctx, JSValueConst this_val, int argc, JSValueC
 #define BANDS 6
 enum { B_CORE, B_LANTERN, B_EDGE, B_BEYOND, B_NONE, B_DIM };
 #define UI_FIRST 192                          // colour numbers from here up are interface: never lit or darkened
-static uint8_t *cv, *bg; static int cw, chh;
+// Two surfaces: 0 is the screen's canvas, 1 the room (plans/large-rooms.md),
+// as large as the room, drawn once and copied from at the camera each frame.
+// Drawing goes to whichever is the target; showing is always surface 0.
+static uint8_t *surf[2]; static int surfw[2], surfh[2], tgt;
+#define cv surf[tgt]
+#define cw surfw[tgt]
+#define chh surfh[tgt]
 static uint32_t pal[BANDS][256];
 static uint32_t base[256];                                   // each colour number's own colour
 static struct { int r, g, b, a, keep; } band_mix[BANDS] = {  // warmth added (a/256), then kept (keep/256)
@@ -334,12 +340,14 @@ static uint8_t *lgrid, *lprev; static int lgw, lgh, lamp_top, lamp_mode;
 static JSValue h_canvas(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
   int32_t w, h;
   if (JS_ToInt32(ctx, &w, argv[0]) || JS_ToInt32(ctx, &h, argv[1])) return JS_EXCEPTION;
-  free(cv); cv = calloc((size_t)w * h, 1); free(bg); bg = calloc((size_t)w * h, 1); cw = w; chh = h;
+  tgt = 0;
+  free(surf[0]); surf[0] = calloc((size_t)w * h, 1); surfw[0] = w; surfh[0] = h;
+  free(surf[1]); surf[1] = calloc((size_t)w * h, 1); surfw[1] = w; surfh[1] = h;
   free(prev); prev = calloc((size_t)w * h, 4); free(prev_cv); prev_cv = calloc((size_t)w * h, 1); prev_ok = 0;
   lgw = (w + LQ - 1) / LQ; lgh = (h + LQ - 1) / LQ;
   free(lgrid); lgrid = malloc((size_t)lgw * lgh); free(lprev); lprev = malloc((size_t)lgw * lgh);
   memset(lgrid, B_NONE, (size_t)lgw * lgh); memset(lprev, B_NONE, (size_t)lgw * lgh);
-  return cv && bg && prev && prev_cv && lgrid && lprev ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+  return surf[0] && surf[1] && prev && prev_cv && lgrid && lprev ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
 }
 
 // --- text ---------------------------------------------------------------------------
@@ -416,14 +424,41 @@ static JSValue h_text(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
   return JS_NewInt32(ctx, x - x0);
 }
 
-// keep() copies the canvas aside; restore() copies it back. The room's tiles
-// change only when the grid does, so they are drawn once and restored each frame.
-static JSValue h_keep(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-  if (cv) memcpy(bg, cv, (size_t)cw * chh);
+// room(w, h): the room surface, sized to the room in pixels. target(n): where
+// drawing goes, 0 the screen's canvas or 1 the room. restore(x, y, top): the
+// screen's canvas from row `top` down becomes the room's window at (x, y).
+static JSValue h_room(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t w, h;
+  if (JS_ToInt32(ctx, &w, argv[0]) || JS_ToInt32(ctx, &h, argv[1])) return JS_EXCEPTION;
+  if (w <= 0 || h <= 0) return JS_ThrowRangeError(ctx, "room size");
+  if (w != surfw[1] || h != surfh[1]) {
+    free(surf[1]); surf[1] = calloc((size_t)w * h, 1);
+    if (!surf[1]) return JS_ThrowOutOfMemory(ctx);
+    surfw[1] = w; surfh[1] = h;
+  }
+  return JS_UNDEFINED;
+}
+static JSValue h_target(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  int32_t n;
+  if (JS_ToInt32(ctx, &n, argv[0])) return JS_EXCEPTION;
+  tgt = n == 1 && surf[1] ? 1 : 0;
   return JS_UNDEFINED;
 }
 static JSValue h_restore(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-  if (cv) memcpy(cv, bg, (size_t)cw * chh);
+  int32_t ox = 0, oy = 0, top = 0;
+  if (argc > 0 && JS_ToInt32(ctx, &ox, argv[0])) return JS_EXCEPTION;
+  if (argc > 1 && JS_ToInt32(ctx, &oy, argv[1])) return JS_EXCEPTION;
+  if (argc > 2 && JS_ToInt32(ctx, &top, argv[2])) return JS_EXCEPTION;
+  if (!surf[0] || !surf[1]) return JS_UNDEFINED;
+  for (int y = top; y < surfh[0]; y++) {
+    uint8_t *dst = surf[0] + (size_t)y * surfw[0];
+    int ry = oy + y - top;
+    if (ry < 0 || ry >= surfh[1]) { memset(dst, 0, surfw[0]); continue; }
+    for (int x = 0; x < surfw[0]; x++) {
+      int rx = ox + x;
+      dst[x] = (rx >= 0 && rx < surfw[1]) ? surf[1][(size_t)ry * surfw[1] + rx] : 0;
+    }
+  }
   return JS_UNDEFINED;
 }
 
@@ -631,6 +666,7 @@ static JSValue h_show(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
   int32_t mode, x0, y0, k;
   if (JS_ToInt32(ctx, &mode, argv[0]) || JS_ToInt32(ctx, &x0, argv[1]) || JS_ToInt32(ctx, &y0, argv[2]) ||
       JS_ToInt32(ctx, &k, argv[3])) return JS_EXCEPTION;
+  tgt = 0;                                                    // the screen is always surface 0
   if (!cv || k < 1 || cw * k > 4096) return JS_ThrowRangeError(ctx, "no canvas");
   double a = now_ms(), b, c;
   long wrote;
@@ -697,8 +733,9 @@ static const JSCFunctionListEntry host_funcs[] = {
   JS_CFUNC_DEF("canvas", 2, h_canvas),
   JS_CFUNC_DEF("font", 2, h_font),
   JS_CFUNC_DEF("text", 6, h_text),
-  JS_CFUNC_DEF("keep", 0, h_keep),
-  JS_CFUNC_DEF("restore", 0, h_restore),
+  JS_CFUNC_DEF("room", 2, h_room),
+  JS_CFUNC_DEF("target", 1, h_target),
+  JS_CFUNC_DEF("restore", 3, h_restore),
   JS_CFUNC_DEF("palette", 2, h_palette),
   JS_CFUNC_DEF("fill", 5, h_fill),
   JS_CFUNC_DEF("sprite", 2, h_sprite),

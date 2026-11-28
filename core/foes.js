@@ -7,7 +7,7 @@
 //   "Threat is denominated in cargo as well as health."
 
 import { h, hi, hrange, hchance } from './addr.js';
-import { roomTiles, absDepth, groundTile, FIELD_CAMP, COLS, ROWS, T } from './gen.js';
+import { roomTiles, absDepth, groundTile, FIELD_CAMP, COLS, ROWS, T, gw, gh } from './gen.js';
 
 // The speed column is the whole design, so it is worth stating plainly here
 // rather than leaving it in a balance spreadsheet nobody opens.
@@ -168,12 +168,13 @@ export function foesOf(seed, site, floor, room) {
       // Walk from a hashed start until a free, reachable floor tile turns up.
       // Never in the outer ring: a foe wedged against the border is a foe you
       // cannot get a swing at.
-      const start = h(seed, site, floor, room, i, 0xd002) % (COLS * ROWS);
+      const W = gw(grid), H = gh(grid), N = W * H;
+      const start = h(seed, site, floor, room, i, 0xd002) % N;
       let tile = -1;
-      for (let k = 0; k < COLS * ROWS; k++) {
-        const t = (start + k) % (COLS * ROWS);
-        const x = t % COLS, y = (t / COLS) | 0;
-        if (x < 2 || y < 2 || x >= COLS - 2 || y >= ROWS - 2) continue;
+      for (let k = 0; k < N; k++) {
+        const t = (start + k) % N;
+        const x = t % W, y = (t / W) | 0;
+        if (x < 2 || y < 2 || x >= W - 2 || y >= H - 2) continue;
         if (!groundTile(grid[t]) || !reach[t]) continue;
         if (out.some((f) => f.tile === t)) continue;
         tile = t; break;

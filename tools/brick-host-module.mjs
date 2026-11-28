@@ -32,5 +32,5 @@ const host = createHost({
 const close = host.close;
 host.close = () => { if (process.env.BRICK_SHOT) host.png(process.env.BRICK_SHOT); close(); };
 export const { open, size, pad, now, sleep, cpu, log, readText, readBytes, readFile, writeFile, removeFile, dataDir, loadCells,
-  canvas, keep, restore, palette, band, fill, dither, sprite, blit, blitEx, font, text, lamp, show, fbinfo } = host;
+  canvas, room, target, restore, palette, band, fill, dither, sprite, blit, blitEx, font, text, lamp, show, fbinfo } = host;
 export { close };
