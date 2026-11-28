@@ -12,7 +12,7 @@ import { step, applyAction, enterRoom, SPEED, LOAD } from '../sim/step.js';
 import combat, { WINDUP, ACTIVE, SWING_TICKS, HURT_INVULN, hitBox, swingPhase } from '../systems/combat/index.js';
 const SYSTEMS = [combat];
 import { foesOf, FOE } from '../core/foes.js';
-import { floorPlan, floorCount, roomTiles, absDepth, COLS, ROWS, TILE, T } from '../core/gen.js';
+import { floorPlan, floorCount, roomTiles, absDepth, COLS, ROWS, TILE, T, FIELD_CAMP, FW, FH, fieldRing } from '../core/gen.js';
 import { VERB, setVerb } from '../sim/frame.js';
 import { carriedBulk, tier, bestWeapon, weaponOf, mostFragile, BULK_BUDGET } from '../sim/carry.js';
 import { KIND, UNARMED, isSolidItem } from '../core/items.js';
@@ -52,7 +52,8 @@ function delve(floor, room) {
 // its middle, and the den's own dog brought along.
 function openGround() {
   let room = 1, most = -1;
-  for (let r = 1; r < 6; r++) {
+  for (let r = 0; r < FW * FH; r++) {
+    if (fieldRing(r) === 'camp' || fieldRing(r) === 'outer') continue;
     const n = roomTiles(SEED, 0, -1, r).grid.filter((g) => g === T.GRASS).length;
     if (n > most) { most = n; room = r; }
   }
@@ -156,7 +157,7 @@ function openGround() {
 {
   let inWall = 0, inCamp = 0, rooms = 0, withFoes = 0, total = 0;
   for (let site = 0; site < 200; site++) {
-    inCamp += foesOf(SEED, site, -1, 0).length;
+    inCamp += foesOf(SEED, site, -1, FIELD_CAMP).length;
     for (let f = 0; f < floorCount(SEED, site); f++)
       for (const room of floorPlan(SEED, site, f).cells) {
         rooms++;

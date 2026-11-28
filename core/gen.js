@@ -10,12 +10,16 @@ import { campRoom } from './camp.js';
 export { TILE, COLS, ROWS, T, solidTile, groundTile, breakable } from './grid.js';
 import { TILE, COLS, ROWS, T, solidTile, groundTile } from './grid.js';
 
-// Floors below zero are the surface. -1 is the Field above every mausoleum: a
-// floor like any other, six rooms, of which room 0 is the Company Camp.
+// Floors below zero are the surface. -1 is the Field: one floor above every
+// mausoleum (plans/the-wide-field.md), 9 x 7 rooms with the Company Camp at the
+// centre and a mouth for each site in the ring between. The Field belongs to
+// no site; it is always addressed as site 0, whichever mouth you came up.
 export const CAMP = -1;
-export const FIELD_CAMP = 0;
+export const FW = 9, FH = 7;                 // the Field's room grid
+export const FIELD_CAMP = (FH >> 1) * FW + (FW >> 1);   // 31, the centre
+export const MOUTHS = 6;                     // sites, and so mouths, to start
 
-export const GW = 3, GH = 2;                 // room grid per floor
+export const GW = 3, GH = 2;                 // room grid per floor below
 
 // No PILLAR type and RUBBLE is solid — both decided in grid.js, which is the
 // one place the tile vocabulary lives.
@@ -71,7 +75,7 @@ function nearestCell(cells, target) {
 // the nearest one where it does not. Independent rolls put the two ends of a
 // staircase in unrelated rooms.
 export function stairDownCell(seed, site, floor) {
-  if (floor < 0) return fieldPlan(seed, site).stairDown;
+  if (floor < 0) return mouthOf(seed, site);
   if (floor >= floorCount(seed, site) - 1) return -1;
   return hpick(cellsOf(seed, site, floor).cells, seed, site, floor, 0xd0);
 }
@@ -96,7 +100,7 @@ export function floorPlan(seed, site, floor) {
   }
 
   return {
-    shape, cells, links,
+    shape, cells, links, w: GW,
     stairDown: stairDownCell(seed, site, floor),
     stairUp: stairUpCell(seed, site, floor),
     era: eraFor(absDepth(floor)),
@@ -230,6 +234,7 @@ function mainSpace(g) {
 const memo = new Map();                       // in-memory only, never saved
 
 export function roomTiles(seed, site, floor, room) {
+  if (floor < 0) site = 0;                    // the Field is one place, whichever site you came from
   const key = `${seed}|${site}|${floor}|${room}`;
   const hit = memo.get(key);
   if (hit) return hit;
@@ -344,19 +349,49 @@ export function roomTiles(seed, site, floor, room) {
 // least two away from the camp: nobody sleeps next to that.
 
 const FIELD_ERA = { name: 'Recent', tint: '#7a6242', arch: ['field'] };
-const FIELD_CELLS = [...Array(GW * GH).keys()];
+const FIELD_CELLS = [...Array(FW * FH).keys()];
+const fx = (i) => i % FW, fy = (i) => (i / FW) | 0;
 
-export function fieldPlan(seed, site) {
+// The rings, by where a room lies: the camp; the near Field (next to it); the
+// far Field (between), where the mouths are; the outer ring along the border,
+// which is the Rotfields.
+export function fieldRing(room) {
+  if (room === FIELD_CAMP) return 'camp';
+  const x = fx(room), y = fy(room);
+  if (x === 0 || y === 0 || x === FW - 1 || y === FH - 1) return 'outer';
+  if (Math.max(Math.abs(x - fx(FIELD_CAMP)), Math.abs(y - fy(FIELD_CAMP))) === 1) return 'near';
+  return 'far';
+}
+
+// The mouths: one per site, in the far ring, no two in neighbouring rooms
+// (diagonals included). Seeded, so a world's mouths stay where they are.
+const mouthMemo = new Map();
+export function fieldMouths(seed) {
+  if (mouthMemo.has(seed)) return mouthMemo.get(seed);
+  const far = FIELD_CELLS.filter((i) => fieldRing(i) === 'far')
+    .map((i) => [h(seed, i, 0xa0a7), i]).sort((a, b) => a[0] - b[0]).map(([, i]) => i);
+  const picked = [];
+  for (const i of far) {
+    if (picked.length >= MOUTHS) break;
+    if (picked.some((j) => Math.abs(fx(i) - fx(j)) <= 1 && Math.abs(fy(i) - fy(j)) <= 1)) continue;
+    picked.push(i);
+  }
+  const out = picked.map((room, site) => ({ room, site }));
+  mouthMemo.set(seed, out);
+  return out;
+}
+export const mouthOf = (seed, site) => (fieldMouths(seed).find((m) => m.site === site) || { room: -1 }).room;
+export const siteAt = (seed, room) => { const m = fieldMouths(seed).find((x) => x.room === room); return m ? m.site : -1; };
+
+export function fieldPlan(seed) {
   const links = [];
   for (const i of FIELD_CELLS) {
-    const gx = i % GW, gy = (i / GW) | 0;
-    if (gx + 1 < GW) links.push([i, i + 1, 'h']);
-    if (gy + 1 < GH) links.push([i, i + GW, 'v']);
+    if (fx(i) + 1 < FW) links.push([i, i + 1, 'h']);
+    if (fy(i) + 1 < FH) links.push([i, i + FW, 'v']);
   }
-  // Two or more rooms from the camp, by grid distance.
-  const far = FIELD_CELLS.filter((i) => Math.abs(i % GW - FIELD_CAMP % GW) + Math.abs(((i / GW) | 0) - ((FIELD_CAMP / GW) | 0)) >= 2);
-  return { shape: FIELD_CELLS.map(() => 1), cells: FIELD_CELLS, links,
-           stairDown: hpick(far, seed, site, 0xf1e1d), stairUp: -1, era: FIELD_ERA, camp: FIELD_CAMP };
+  const mouths = fieldMouths(seed);
+  return { shape: FIELD_CELLS.map(() => 1), cells: FIELD_CELLS, links, w: FW, mouths,
+           stairDown: -1, stairUp: -1, era: FIELD_ERA, camp: FIELD_CAMP };
 }
 
 // The mausoleum's face: a small walled front with the stairs inside and the
@@ -365,19 +400,19 @@ const MOUTH = ['####', '#>>#', '#>>#', '#..#'];
 
 function fieldRoom(seed, site, room, plan) {
   const g = new Uint8Array(COLS * ROWS).fill(T.GRASS);
-  const gx = room % GW, gy = (room / GW) | 0;
+  const gx = fx(room), gy = fy(room);
 
   // Where the world ends, a line of boulders. Where a room continues, the edge
   // is open its whole length: crossing is walking, not a doorway. Corners are
   // always solid so nothing leaves diagonally into a room that is not there.
-  const openN = gy > 0, openS = gy + 1 < GH, openW = gx > 0, openE = gx + 1 < GW;
+  const openN = gy > 0, openS = gy + 1 < FH, openW = gx > 0, openE = gx + 1 < FW;
   // An earth bank, not boulders: the edge used to be rubble, and a cap opened
   // the end of the world (plans/field-terrain.md).
   for (let x = 0; x < COLS; x++) { if (!openN) g[x] = T.BANK; if (!openS) g[(ROWS - 1) * COLS + x] = T.BANK; }
   for (let y = 0; y < ROWS; y++) { if (!openW) g[y * COLS] = T.BANK; if (!openE) g[y * COLS + COLS - 1] = T.BANK; }
   for (const c of [0, COLS - 1, (ROWS - 1) * COLS, ROWS * COLS - 1]) g[c] = T.BANK;
 
-  const mouth = plan.stairDown === room;
+  const mouth = siteAt(seed, room) >= 0;
   const cx = COLS >> 1, cy = ROWS >> 1;
   const nearMouth = (x, y) => mouth && x >= cx - 4 && x < cx + 4 && y >= cy - 5 && y < cy + 4;
 

@@ -562,22 +562,29 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
   // lead of yours points to is starred. The room behind is dimmed, as for a screen.
   function floorMap(s, seen) {
     const plan = s.floor < 0 ? fieldPlan(s.seed, s.site) : floorPlan(s.seed, s.site, s.floor);
-    const K = 3, RW = COLS * K, RH = ROWS * K, GAP = 12;
-    const rows = Math.max(...plan.cells.map((c) => (c / GW) | 0)) + 1;
-    const mw = GW * RW + (GW - 1) * GAP, mh = rows * RH + (rows - 1) * GAP;
+    const K = 3, RW = COLS * K, RH = ROWS * K, GAP = 12, w = plan.w || GW;
+    // A window of the floor, centred on you: the Field is 9 x 7 rooms, and a
+    // whole-floor map would be 500 pixels wide on a 340-pixel canvas.
+    const total = Math.max(...plan.cells.map((c) => (c / w) | 0)) + 1;
+    const VW = Math.min(w, 5), VH = Math.min(total, 4);
+    const ox = Math.max(0, Math.min(w - VW, (s.room % w) - (VW >> 1)));
+    const oy = Math.max(0, Math.min(total - VH, ((s.room / w) | 0) - (VH >> 1)));
+    const inView = (c) => { const cx = c % w - ox, cy = ((c / w) | 0) - oy; return cx >= 0 && cy >= 0 && cx < VW && cy < VH; };
+    const mw = VW * RW + (VW - 1) * GAP, mh = VH * RH + (VH - 1) * GAP;
     const x0 = (W - mw) >> 1, y0 = HUD + 20 + ((H - HUD - 40 - mh) >> 1);
-    const at = (c) => [x0 + (c % GW) * (RW + GAP), y0 + ((c / GW) | 0) * (RH + GAP)];
+    const at = (c) => [x0 + (c % w - ox) * (RW + GAP), y0 + (((c / w) | 0) - oy) * (RH + GAP)];
     const here = s.room, wanted = new Set(leads(s).map((l) => l.place));
     const seenHere = (c) => c === here || seen.has(`${s.site}:${s.floor}:${c}`);
     box(x0 - 8, y0 - 8, mw + 16, mh + 16, C.panel, C.rule);
     // Doorways between rooms either side of which you have been.
     for (const [a, b, axis] of plan.links) {
-      if (!seenHere(a) && !seenHere(b)) continue;
+      if ((!seenHere(a) && !seenHere(b)) || !inView(a) || !inView(b)) continue;
       const [ax, ay] = at(a);
       if (axis === 'h') host.fill(ax + RW, ay + (RH >> 1) - 2, GAP, 4, ui(C.dim));
       else host.fill(ax + (RW >> 1) - 2, ay + RH, 4, GAP, ui(C.dim));
     }
     for (const c of plan.cells) {
+      if (!inView(c)) continue;
       const [x, y] = at(c), mine = c === here;
       if (seenHere(c)) {
         const g = roomTiles(s.seed, s.site, s.floor, c).grid;

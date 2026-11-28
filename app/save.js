@@ -17,7 +17,7 @@ import { placeLabel } from '../sim/record.js';
 export const SLOT_COUNT = 3;
 // Bump when the delta's shape changes incompatibly. A mismatched save is shown
 // as "older" and can be deleted; it is never silently reinterpreted.
-export const SCHEMA = 1;
+export const SCHEMA = 2;   // 2: the wide Field (plans/the-wide-field.md); Field rooms renumbered
 
 const KEY = (n) => `paramyth.slot.${n}`;
 

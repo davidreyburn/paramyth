@@ -560,20 +560,21 @@ const delve = (site = 0, floor = 0, room = null) => {
   ok('a full stash refuses', full.carried.length === 1 && full.stash.length === STASH_SLOTS);
 }
 
-// --- the Field and the mausoleum connect both ways ---------------------------
-// The mouth is on the Field now, not in the camp (DJ, 2026-09-25: "they
-// wouldn't sleep next to that"). Stand on it, go down, come back up.
+// --- the Field and the mausoleums connect both ways ---------------------------
+// The mouths are on the Field, not in the camp (DJ, 2026-09-25: "they wouldn't
+// sleep next to that"), one per site (plans/the-wide-field.md). Stand on one,
+// go down into ITS site, come back up at the same mouth.
 {
-  const { T: TT, roomTiles: RT, floorPlan: FP, COLS: C, FIELD_CAMP } = await import('../core/gen.js');
+  const { T: TT, roomTiles: RT, COLS: C, FIELD_CAMP, fieldMouths } = await import('../core/gen.js');
   const { campRoom } = await import('../core/camp.js');
 
   const s = createState(SEED);
-  ok('you start in the camp, room 0 of the Field', s.floor === -1 && s.room === FIELD_CAMP);
+  ok('you start in the camp, at the centre of the Field', s.floor === -1 && s.room === FIELD_CAMP);
   ok('the camp has no mouth in it', ![...campRoom().grid].includes(TT.STAIR_D));
-  const plan = FP(SEED, s.site, -1);
-  ok('the Field has one, at least two rooms away', plan.stairDown !== FIELD_CAMP && plan.cells.includes(plan.stairDown), `room ${plan.stairDown}`);
-  s.room = plan.stairDown;
-  const g = RT(SEED, s.site, -1, s.room).grid;
+  const m = fieldMouths(SEED).find((x) => x.site === 2);
+  ok('the Field has a mouth for site 2, away from the camp', !!m && m.room !== FIELD_CAMP, m ? `room ${m.room}` : 'none');
+  s.room = m.room;
+  const g = RT(SEED, 0, -1, s.room).grid;
   let mouth = -1;
   for (let i = 0; i < g.length; i++) if (g[i] === TT.STAIR_D) { mouth = i; break; }
   ok('the mouth room has the stairs', mouth >= 0);
@@ -583,15 +584,15 @@ const delve = (site = 0, floor = 0, room = null) => {
   ok('standing on the mouth prompts a descent', prompt(s) && prompt(s).text === 'Descend', prompt(s) && prompt(s).text);
 
   step(s, setVerb(0, VERB.INTERACT, true));
-  ok('descending reaches floor 0', s.floor === 0, `floor ${s.floor}`);
+  ok('descending reaches floor 0 of that mouth’s site', s.floor === 0 && s.site === 2, `site ${s.site} floor ${s.floor}`);
   const g0 = RT(SEED, s.site, 0, s.room).grid;
   const under = g0[Math.floor(s.y/(TILE*UNITS))*C + Math.floor(s.x/(TILE*UNITS))];
   ok('you land on the way back up', under === TT.STAIR_U);
 
   step(s, 0);
   step(s, setVerb(0, VERB.INTERACT, true));
-  ok('climbing out returns you to the Field', s.floor === -1 && s.room === plan.stairDown, `floor ${s.floor} room ${s.room}`);
-  ok('and you land on the mouth you left by',
+  ok('climbing out returns you to the Field, at the same mouth', s.floor === -1 && s.site === 0 && s.room === m.room, `site ${s.site} floor ${s.floor} room ${s.room}`);
+  ok('and you land on the stair you left by',
      Math.floor(s.x/(TILE*UNITS)) === mouth % C && Math.floor(s.y/(TILE*UNITS)) === ((mouth/C)|0));
 }
 

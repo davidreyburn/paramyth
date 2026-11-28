@@ -126,7 +126,7 @@ export function createState(seed) {
   seed = seed >>> 0;
   // You start in the camp, above the mausoleum, as the campaign itself begins.
   const site = 0, floor = -1;
-  const room = 0;
+  const room = FIELD_CAMP;
   const p = spawnIn(seed, site, floor, room);
   return {
     seed, tick: 0,

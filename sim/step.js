@@ -5,7 +5,7 @@
 import { VERB, hasVerb } from './frame.js';
 import { UNITS, spawnIn, MAX_HP, SWING_TICKS, POP_TICKS, REMAINS_FADE, DODGE_COOLDOWN, swingPhase, dodgePhase, dodgeTable, lampStep, friendly } from './state.js';
 import { plant, fuseStep } from './blast.js';
-import { roomTiles, floorPlan, floorCount, CAMP, FIELD_CAMP, groundTile, COLS, ROWS, TILE, GW, T } from '../core/gen.js';
+import { roomTiles, floorPlan, floorCount, CAMP, FIELD_CAMP, groundTile, COLS, ROWS, TILE, GW, T, mouthOf, siteAt } from '../core/gen.js';
 import { isContainer, isPortable, isWeapon, bulkOf, SLOTS, slotOf, blastOf, KIND } from '../core/items.js';
 import { reachable, stairUnder, stationAt, visible, containerItems, dropTile, gridOf } from './room.js';
 import { carriedBulk, tier, mostFragile, bestWeapon, equippedRefs, BULK_BUDGET, STASH_SLOTS, PACK_COLS, PACK_ROWS, CONT_COLS, CONT_ROWS, STASH_COLS } from './carry.js';
@@ -51,8 +51,12 @@ const tileUnder = (grid, x, y) => {
 // the rooms were linked, the position was not.
 function enterFloor(s, floor) {
   const down = floor > s.floor;
+  // The Field is one place over many sites: going down a mouth enters THAT
+  // mouth's site, and coming up out of a site's first floor arrives at its mouth.
+  if (down && s.floor < 0) { const site = siteAt(s.seed, s.room); if (site >= 0) s.site = site; }
   const plan = floorPlan(s.seed, s.site, floor);
-  const room = down ? plan.stairUp : plan.stairDown;
+  const room = floor < 0 ? mouthOf(s.seed, s.site) : down ? plan.stairUp : plan.stairDown;
+  if (floor < 0) s.site = 0;
   s.floor = floor;
   s.room = room >= 0 ? room : plan.cells[0];
 
@@ -453,16 +457,20 @@ export function step(s, frame, systems = []) {
   // Leaving the room. The border is solid except where a link opens it, so
   // crossing the bounds is only possible through a real doorway.
   const plan = floorPlan(s.seed, s.site, s.floor);
-  const go = (next, ax, val) => {
+  const w = plan.w || GW;
+  // A move is to the room really beside you: room - 1 from a row's west end
+  // is the end of the row above, which a solid border used to hide.
+  const go = (next, ax, val, sameRow) => {
     if (!plan.cells.includes(next)) return false;
+    if (sameRow && ((next / w) | 0) !== ((s.room / w) | 0)) return false;
     s.room = next; s[ax] = val; s.moves++;
     enterRoom(s);
     return true;
   };
-  if (s.x < 0)       go(s.room - 1,  'x', RW - HALF - UNITS) || (s.x = HALF);
-  else if (s.x > RW) go(s.room + 1,  'x', HALF + UNITS)      || (s.x = RW - HALF);
-  if (s.y < 0)       go(s.room - GW, 'y', RH - HALF - UNITS) || (s.y = HALF);
-  else if (s.y > RH) go(s.room + GW, 'y', HALF + UNITS)      || (s.y = RH - HALF);
+  if (s.x < 0)       go(s.room - 1, 'x', RW - HALF - UNITS, true) || (s.x = HALF);
+  else if (s.x > RW) go(s.room + 1, 'x', HALF + UNITS, true)      || (s.x = RW - HALF);
+  if (s.y < 0)       go(s.room - w, 'y', RH - HALF - UNITS)       || (s.y = HALF);
+  else if (s.y > RH) go(s.room + w, 'y', HALF + UNITS)            || (s.y = RH - HALF);
 
   // One button. The stair UNDER YOUR FEET outranks anything lying beside it —
   // the reverse order let a pot next to the stairs strand you on a floor.
@@ -478,7 +486,7 @@ export function step(s, frame, systems = []) {
       s.screen = 'stash'; s.screenKey = ''; s.cur = 0; s.side = 0;
     } else if (station && station.kind === STATION.APPRAISER) {
       if (s.carried.length) { s.screen = 'appraiser'; s.screenKey = ''; s.cur = 0; s.side = 1; }
-    } else if (st === 'down' && s.floor + 1 < floorCount(s.seed, s.site)) enterFloor(s, s.floor + 1);
+    } else if (st === 'down' && (s.floor < 0 || s.floor + 1 < floorCount(s.seed, s.site))) enterFloor(s, s.floor + 1);
     else if (st === 'up' && s.floor > -1) enterFloor(s, s.floor - 1);
     else {
       const c = reachable(s);
