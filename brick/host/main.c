@@ -613,10 +613,13 @@ static JSValue h_lamp(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
 // compared with the last frame shown and only runs that changed are written;
 // the lamp moves with the Worker, but only its band edges change colour.
 // Returns the number of canvas pixels written.
+// The panel rectangle the last write_scaled touched, for SDL_UpdateWindowSurfaceRects.
+static int bx0, by0, bx1, by1;
 static long write_scaled(uint8_t *dst, int pitch, int dw, int dh, int x0, int y0, int k, int diff) {
   static uint32_t comp[4096], line[4096 * 4];
   static uint8_t band[4096];
   long wrote = 0;
+  bx0 = by0 = 1 << 30; bx1 = by1 = -1;
   if (!prev_ok) diff = 0;
   for (int y = 0; y < chh; y++) {
     int dy = y0 + y * k;
@@ -647,6 +650,10 @@ static long write_scaled(uint8_t *dst, int pitch, int dw, int dh, int x0, int y0
         for (int i = x; i < e; i++) for (int r = 0; r < k; r++) *o++ = comp[i];
         for (int r = 0; r < k; r++)
           memcpy(dst + (size_t)(dy + r) * pitch + (size_t)sx * 4, line + off, (size_t)(n - off) * 4);
+        if (sx < bx0) bx0 = sx;
+        if (sx + n - off > bx1) bx1 = sx + n - off;
+        if (dy < by0) by0 = dy;
+        if (dy + k > by1) by1 = dy + k;
       }
       memcpy(was + x, comp + x, (size_t)(e - x) * 4);
       wrote += e - x;
@@ -686,14 +693,21 @@ static JSValue h_show(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
     wrote = write_scaled(fbmem + page, fbf.line_length, fbv.xres, fbv.yres, x0, y0, k, mode == 2);
     b = now_ms(); c = b;
   } else {
+    // Through SDL's window surface: what the panel shows, whatever the driver
+    // has done with its layers (after a wake from sleep, a frame written
+    // straight to fb0 lands in a layer that is not displayed; 2026-11-28).
+    // Mode 3 writes only the changed pixels and asks SDL to update only the
+    // rectangle round them; mode 0 writes and updates everything.
     if (!win) return JS_ThrowInternalError(ctx, "not open");
     SDL_Surface *s = SDL_GetWindowSurface(win);
     if (s->format->BytesPerPixel != 4) return JS_ThrowInternalError(ctx, "surface is not 32-bit");
     if (SDL_MUSTLOCK(s)) SDL_LockSurface(s);
-    wrote = write_scaled(s->pixels, s->pitch, s->w, s->h, x0, y0, k, 0);
+    wrote = write_scaled(s->pixels, s->pitch, s->w, s->h, x0, y0, k, mode == 3);
     if (SDL_MUSTLOCK(s)) SDL_UnlockSurface(s);
     b = now_ms();
-    SDL_UpdateWindowSurface(win);
+    if (mode == 3) {
+      if (wrote > 0) { SDL_Rect r = { bx0, by0, bx1 - bx0, by1 - by0 }; SDL_UpdateWindowSurfaceRects(win, &r, 1); }
+    } else SDL_UpdateWindowSurface(win);
     c = now_ms();
   }
   JSValue o = JS_NewObject(ctx);

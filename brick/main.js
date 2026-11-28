@@ -68,6 +68,14 @@ function toFrame(raw) {
 // --- the run ---------------------------------------------------------------------------
 say(`Paramyth ${VERSION} on ${ON_BRICK ? 'the Brick' : 'a desktop'}; saves in ${DATA}`);
 say('open: ' + host.open());
+// How a frame reaches the panel. Through SDL's window surface, changed pixels
+// only, updating only their rectangle (3): the default, because writing
+// straight to the framebuffer (2) goes to a layer the panel does not show
+// after the Brick wakes from sleep (2026-11-28). Test switches, gone at the
+// next restart: /tmp/paramyth.fb for the framebuffer, /tmp/paramyth.sdl for
+// SDL updating everything every frame (0).
+const SHOW = host.readFile('/tmp/paramyth.fb') !== null ? 2 : host.readFile('/tmp/paramyth.sdl') !== null ? 0 : 3;
+say(`frames: ${['through SDL, every pixel', '', 'straight to the framebuffer', 'through SDL, changed pixels only'][SHOW]}`);
 const art = load();
 const r = createBrickRenderer(host, art);
 const { w: SW, h: SH } = host.size();
@@ -169,7 +177,7 @@ for (;;) {
     nextFrame = Math.max(nextFrame + FRAME, now - FRAME);
     if (mode === 'title') r.title(title);
     else r.draw(state, mapOpen ? { map: seen } : {});
-    host.show(2, X0, Y0, 3);
+    host.show(SHOW, X0, Y0, 3);
     frames++;
   }
   if (now - t0 > 60000) {
