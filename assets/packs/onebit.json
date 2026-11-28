@@ -544,7 +544,7 @@
       },
       "tone": {
         "light": "#a5004c",
-        "dark": "#3a0a1f"
+        "dark": "#2e0a1c"
       },
       "_": "The Rotfields' ground: rot-red, palette.rot (plans/the-wide-field.md). Walked on; it hurts."
     },
@@ -790,6 +790,13 @@
       "_": "lichen on old stone (palette.lichen): a statue that moves",
       "pop": "#b1afa8",
       "_pop": "bone: stone dust"
+    },
+    "shambler": {
+      "glyph": "Z",
+      "tone": "#8a7a8a",
+      "_": "what the rot raises: grey-violet, the colour of something that was a person",
+      "pop": "#a5004c",
+      "_pop": "rot-red: it bursts as it rose"
     }
   },
   "_glazes": "See glazes._ below.",

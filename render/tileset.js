@@ -117,7 +117,10 @@ export function drawsFor(pack, name, tx, ty, neighbours, ground = 'FLOOR') {
   const baseOf = () => {
     if (!def.base) return [];
     const b = def.base === 'GROUND' ? ground : def.base;
-    return b === name ? [] : (drawsFor(pack, b, tx, ty, neighbours, ground) || []);
+    // A base is a fill under the thing, so it draws whole: as if surrounded by
+    // itself. Drawn with the solid's own neighbours, rot under a rock came out
+    // as an isolated patch, ragged edges and holes and all.
+    return b === name ? [] : (drawsFor(pack, b, tx, ty, [true, true, true, true, true, true, true, true], ground) || []);
   };
   if (def.kind === 'variants') {
     const c = variantFor(def.cells, tx, ty);

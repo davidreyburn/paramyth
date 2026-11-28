@@ -373,5 +373,63 @@ if (spot) {
   ok('clean ground costs nothing', off.hp === 12 && off.filthy.length === 0);
 }
 
+// --- shamblers (plans/the-wide-field.md, step 5) --------------------------------
+{
+  const { FW, FH, ROWS: R } = await import('../core/gen.js');
+  const { RISE_TICKS } = await import('../sim/step.js');
+  // A room with plenty of rot, and you standing on it, foes cleared.
+  let room = -1, tile = -1, most = 0;
+  for (let r = 0; r < FW * FH; r++) {
+    const { grid, reach } = roomTiles(SEED, 0, -1, r);
+    const n = [...grid].filter((x) => x === T.ROT).length;
+    if (n <= most) continue;
+    for (let i = 0; i < grid.length; i++) if (grid[i] === T.ROT && reach[i] && (i % COLS) > 2 && (i % COLS) < COLS - 3 && ((i / COLS) | 0) > 2 && ((i / COLS) | 0) < R - 3) { room = r; tile = i; most = n; break; }
+  }
+  const stand = () => {
+    const s = createState(SEED); s.room = room; enterRoom(s); s.foes = []; s.hp = 1000;
+    s.x = ((tile % COLS) * TILE + TILE / 2) * UNITS; s.y = (((tile / COLS) | 0) * TILE + TILE / 2) * UNITS;
+    return s;
+  };
+  const shamblers = (s) => s.foes.filter((f) => f.kind === 'shambler');
+  const a = stand();
+  for (let i = 0; i < RISE_TICKS - 1; i++) step(a, 0, SYSTEMS);
+  ok('nothing rises before its time', shamblers(a).length === 0);
+  step(a, 0, SYSTEMS); step(a, 0, SYSTEMS);
+  ok('then a shambler rises from the rot', shamblers(a).length === 1, `${shamblers(a).length}`);
+  const f = shamblers(a)[0];
+  const ft = Math.floor(f.y / (TILE * UNITS)) * COLS + Math.floor(f.x / (TILE * UNITS));
+  ok('on rot, at least four tiles from you', roomTiles(SEED, 0, -1, room).grid[ft] === T.ROT
+     && Math.abs(ft % COLS - tile % COLS) + Math.abs(((ft / COLS) | 0) - ((tile / COLS) | 0)) >= 4);
+  // Held where it stands: their swipes would otherwise knock you off the rot
+  // and out of the room, which is the game working, not the cap.
+  const [hx, hy] = [a.x, a.y];
+  for (let i = 0; i < RISE_TICKS * 8; i++) { a.hp = 1000; a.x = hx; a.y = hy; a.vx = 0; a.vy = 0; step(a, 0, SYSTEMS); }
+  const cap = [...roomTiles(SEED, 0, -1, room).grid].filter((x) => x === T.ROT).length > COLS * R * 0.4 ? 4 : 2;
+  ok('and no more than the room allows', shamblers(a).length <= cap && shamblers(a).length >= 2, `${shamblers(a).length} up, cap ${cap}`);
+
+  // Off the rot: those up keep coming, and no more rise.
+  const b = stand();
+  for (let i = 0; i < RISE_TICKS + 2; i++) step(b, 0, SYSTEMS);
+  const { grid, reach } = roomTiles(SEED, 0, -1, room);
+  let clean = -1;
+  for (let i = 0; i < grid.length; i++) if ((grid[i] === T.GRASS || grid[i] === T.FLOOR) && reach[i]) { clean = i; break; }
+  b.x = ((clean % COLS) * TILE + TILE / 2) * UNITS; b.y = (((clean / COLS) | 0) * TILE + TILE / 2) * UNITS;
+  const sh = shamblers(b)[0], d0 = Math.abs(sh.x - b.x) + Math.abs(sh.y - b.y);
+  for (let i = 0; i < RISE_TICKS * 3; i++) { b.hp = 1000; step(b, 0, SYSTEMS); }
+  ok('off the rot, no more rise', shamblers(b).length <= 1, `${shamblers(b).length} up`);
+  const d1 = shamblers(b).length ? Math.abs(shamblers(b)[0].x - b.x) + Math.abs(shamblers(b)[0].y - b.y) : 0;
+  ok('but the one that rose follows you off it', shamblers(b).length === 0 || d1 < d0, `${(d0 / UNITS).toFixed(0)}px to ${(d1 / UNITS).toFixed(0)}px`);
+
+  // Killing one leaves nothing in the save; rising replays.
+  const c = stand();
+  for (let i = 0; i < RISE_TICKS + 2; i++) step(c, 0, SYSTEMS);
+  const before = c.slain.length;
+  applyAction(c, { k: 'hurtFoe', id: shamblers(c)[0].id, n: 999 });
+  ok('a risen shambler killed is not remembered', c.slain.length === before && shamblers(c).length === 0);
+  const d = stand(), e = stand();
+  for (let i = 0; i < RISE_TICKS * 3; i++) { step(d, (i * 2654435761) & 0x7ff, SYSTEMS); step(e, (i * 2654435761) & 0x7ff, SYSTEMS); }
+  ok('rising replays: two runs, one world', hashState(d) === hashState(e) && JSON.stringify(d.foes) === JSON.stringify(e.foes));
+}
+
 console.log(failures ? `\n  ${failures} failed\n` : '\n  all tool gates passed\n');
 process.exit(failures ? 1 : 0);

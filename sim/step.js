@@ -43,6 +43,28 @@ const FRAGILE_DEN = 24;
 
 // The Rotfields: a point of health every second and a half on rotten ground.
 export const ROT_TICKS = 90;
+export const RISE_TICKS = 360;
+
+function rise(s) {
+  const { grid, reach } = roomTiles(s.seed, s.site, s.floor, s.room);
+  const rot = [...grid].filter((t) => t === T.ROT).length;
+  const cap = rot > grid.length * 0.4 ? 4 : 2;
+  if (s.foes.filter((f) => f.kind === 'shambler').length >= cap) return;
+  const px = Math.floor(s.x / (TILE * UNITS)), py = Math.floor(s.y / (TILE * UNITS));
+  const n = grid.length, start = hrangeTick(s, n);
+  for (let k = 0; k < n; k++) {
+    const t = (start + k) % n, x = t % COLS, y = (t / COLS) | 0;
+    if (grid[t] !== T.ROT || !reach[t] || Math.abs(x - px) + Math.abs(y - py) < 4) continue;
+    if (x < 1 || y < 1 || x >= COLS - 1 || y >= ROWS - 1) continue;
+    const p = centreOf(t), id = `rise:${s.room}:${s.tick}`;
+    s.foes.push({ id, kind: 'shambler', x: p.x, y: p.y, hp: FOE.shambler.hp, mode: 'circle', modeAt: s.tick,
+                  spin: spinOf(s.seed, id), aimX: 0, aimY: 0, vx: 0, vy: 0 });
+    s.pops.push({ x: p.x, y: p.y, at: s.tick, kind: 'shambler' });   // it breaks the surface
+    return;
+  }
+}
+// A start for the scan, from the room and the tick: deterministic, so replay rises the same.
+const hrangeTick = (s, n) => ((Math.imul(s.room + 1, 2654435761) ^ Math.imul(s.tick, 40503)) >>> 0) % n;
 
 const tileUnder = (grid, x, y) => {
   const tx = Math.floor(x / (TILE*UNITS)), ty = Math.floor(y / (TILE*UNITS));
@@ -224,7 +246,9 @@ export function applyAction(s, a) {
       f.hp -= a.n;
       if (f.mode === 'asleep') { f.mode = 'circle'; f.modeAt = s.tick; }   // hitting a sleeping dog wakes it
       if (f.hp <= 0) {
-        s.slain.push(f.id);
+        // A risen shambler is not a roster foe: nothing about it needs
+        // remembering, so killing a hundred grows the save by nothing.
+        if (!String(f.id).startsWith('rise:')) s.slain.push(f.id);
         s.foes = s.foes.filter((x) => x.id !== f.id);
         s.pops.push({ x: f.x, y: f.y, at: s.tick, kind: f.kind });   // where it died, for the glass
       }
@@ -497,6 +521,11 @@ export function step(s, frame, systems = []) {
     if (s.rotAt < 0) { s.rotAt = s.tick; s.say = { text: 'The ground is rotten', at: s.tick }; }
     else if ((s.tick - s.rotAt) % ROT_TICKS === ROT_TICKS - 1) applyAction(s, { k: 'rot', n: 1 });
   } else s.rotAt = -1;
+
+  // Shamblers rise from the rot while you stand on it: one every RISE_TICKS,
+  // on rot at least four tiles from you, up to two at a time (four where the
+  // room is mostly rot). Off the rot, no more rise; those up keep coming.
+  if (s.floor < 0 && s.rotAt >= 0 && s.tick > s.rotAt && (s.tick - s.rotAt) % RISE_TICKS === 0) rise(s);
 
   // One button. The stair UNDER YOUR FEET outranks anything lying beside it —
   // the reverse order let a pot next to the stairs strand you on a floor.

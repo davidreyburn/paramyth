@@ -207,8 +207,9 @@ function rot(p) {
   return mask.map((row, y) => row.map((on, x) => {
     if (!on) return '.';
     if (edgeOf(mask, x, y)) return hash(0x2072, x, y, p.col, p.row) < 0.6 ? '@' : '.';
+    // Mostly dark, veined with the bright rot: diseased ground, not paint.
     const m = hash(0x2073, x >> 1, y >> 1, p.col);
-    return m < 0.28 ? '@' : '#';
+    return m < 0.7 ? '@' : '#';
   }).join(''));
 }
 

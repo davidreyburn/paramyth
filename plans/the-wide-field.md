@@ -6,7 +6,7 @@ design. the overworld needs to expand out farther, with fewer hard limits
 immediately. there should be large inaccessible buildings as well as ruins you
 can go in, and at the edges of the area are the Rotfields, which will begin to
 spawn shambler enemies and damage you if you walk into it." A plan; nothing
-here is built yet.*
+here is built yet.* **Built 2026-11-28, steps 1–5 (see Done).**
 
 ## Where it stands
 
@@ -129,7 +129,30 @@ Each step ships with gates:
 The atlas tool grows a whole-Field view, coloured by ring, the way world-shape
 says such bugs are caught.
 
-## For David
+## Done (2026-11-28)
+
+David's answers: 9 × 7; the camp is **a central building with three rooms off
+it**; six mouths; rot hurts **and can make cargo Filthy**, a name that overrides
+its adjective; shamblers **follow you off the rot, but no more rise** once
+you're off it; ruins now, cellars later; old saves not migrated (schema 2).
+
+1. The Field's own grid, rings, six mouths each its own site; moves check the
+   neighbour really is beside you; the map shows a 5 × 4 window.
+2. The Company's house: a hall, the quartermaster's store, the strongroom,
+   the appraiser's office; a trodden yard all round where the tracks arrive.
+3. Tracks to every mouth; whole, shut buildings; ruins with salvage; copses;
+   rings choosing what stands where.
+4. The Rotfields: rot by noise from the edge (a third of the outer ring),
+   deep rot as the world's edge, a point every 1.5 s, Filthy cargo, spores.
+5. Shamblers: the Sentinel's machine, slow and tough, arms raised to wind up;
+   they rise every 6 s on rot (2, or 4 in rotten rooms), follow you off it,
+   and are never remembered when killed.
+
+Found on the way: on open ground a laden runner escapes a dog (0 of 8), which
+the old camp's walled row had hidden. Reported by the combat gate as a
+measurement for David; the dog is unchanged.
+
+## For David (answered)
 
 1. **Size.** 9 × 7 rooms recommended. Smaller (7 × 5) is quicker to cross and
    to build; larger wants roads and a faster way home.

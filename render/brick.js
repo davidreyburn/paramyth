@@ -7,7 +7,7 @@
 // both. What differs is only how a tinted cell is made: here a cell is stored
 // once as light/dark/clear and given two colour numbers when it is drawn.
 
-import { roomTiles, floorCount, floorPlan, fieldPlan, GW, FIELD_CAMP, COLS, ROWS, TILE, T } from '../core/gen.js';
+import { roomTiles, floorCount, floorPlan, fieldPlan, GW, FIELD_CAMP, COLS, ROWS, TILE, T, solidTile } from '../core/gen.js';
 import { UNITS, surface, MAX_HP, saying, px, lampVec, friendly, swingPhase, dodgePhase, dodgeTable, FADE_TICKS, POP_TICKS, REMAINS_FADE } from '../sim/state.js';
 import { FOE } from '../core/foes.js';
 import { blastOf } from '../core/items.js';
@@ -30,15 +30,17 @@ const NAME = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
 const rgb = (h) => parseInt(h.slice(1), 16);
 
 // The draft actors, until they join a sheet: ids 0..4 in the host's store.
-const ACTOR = { down: 0, up: 1, right: 2, dog: 3, sentinel: 4 };
+const ACTOR = { down: 0, up: 1, right: 2, dog: 3, sentinel: 4, shambler: 15 };
 // Walk frames (cells 5..12 of the drafts): two per facing for the Worker, a
 // stride for the dog, a step for the Sentinel. Alternated every 8 ticks, as
 // render/canvas.js steps a sprite's walk.
-const WALK = { [ACTOR.down]: [5, 6], [ACTOR.up]: [7, 8], [ACTOR.right]: [9, 10], [ACTOR.dog]: [11, ACTOR.dog], [ACTOR.sentinel]: [12, ACTOR.sentinel] };
+const WALK = { [ACTOR.down]: [5, 6], [ACTOR.up]: [7, 8], [ACTOR.right]: [9, 10], [ACTOR.dog]: [11, ACTOR.dog], [ACTOR.sentinel]: [12, ACTOR.sentinel], [ACTOR.shambler]: [16, ACTOR.shambler] };
+const RAISED = 17;                    // the shambler's wind-up: arms up
 const ACTOR_TONE = {
   worker: { light: '#e5cba6', dark: '#2b2521' },
   dog: { light: '#c2836b', dark: '#3a1d14' },
   sentinel: { light: '#8a9472', dark: '#242822' },
+  shambler: { light: '#8a7a8a', dark: '#2a1a2a' },
 };
 // The camp's keepers, drawn as people (drafts 13 and 14); the stash stays the
 // pack's gold chest. Their tones are their own, like timber and glaze.
@@ -46,7 +48,7 @@ const KEEPER = {
   quartermaster: { id: 13, tone: { light: '#cbb48a', dark: '#3d3425' } },
   appraiser: { id: 14, tone: { light: '#a8b49a', dark: '#30382b' } },
 };
-const FIRST_CELL = 16;
+const FIRST_CELL = 64;                // sprite ids below are the drafts' (actors, keepers, shamblers)
 
 // cells: { [sheetName]: { cols, rows, tile, data: Uint8Array } }, from loadSheets().
 // actors: the draft text art, as an array of 20-line cells.
@@ -136,10 +138,14 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
         const x = tx * TILE, y = HUD + ty * TILE;
         let drew = false;
         if (pack) {
-          const same = (nx, ny) => { const o = at(nx, ny); return o === -1 || o === t; };
+          // Rot frays into grass, not against stone: for rot, a solid neighbour is more rot.
+          const same = (nx, ny) => { const o = at(nx, ny); return o === -1 || o === t || (t === T.ROT && o >= 0 && solidTile(o)); };
+          // A solid standing in the rot stands on rot, not on a halo of grass.
+          const rotted = [at(tx, ty - 1), at(tx + 1, ty), at(tx, ty + 1), at(tx - 1, ty)].filter((o) => o === T.ROT).length >= 2;
+          const under = rotted && t !== T.ROT ? 'ROT' : ground;
           const draws = drawsFor(pack, name, tx, ty, [
             same(tx, ty - 1), same(tx + 1, ty), same(tx, ty + 1), same(tx - 1, ty),
-            same(tx - 1, ty - 1), same(tx + 1, ty - 1), same(tx + 1, ty + 1), same(tx - 1, ty + 1)], ground);
+            same(tx - 1, ty - 1), same(tx + 1, ty - 1), same(tx + 1, ty + 1), same(tx - 1, ty + 1)], under);
           for (const [sheet, gx, gy, shade, fixed] of draws || [])
             drew = cell(sheet, gx, gy, shadeTone(fixed || tone, shade), x, y) || drew;
         }
@@ -248,7 +254,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
   // along its line; recovery flat and dull; a stagger shuddering and pale.
   function foes(s) {
     for (const f of s.foes) {
-      const def = FOE[f.kind], k = f.kind === 'sentinel' ? 'sentinel' : 'dog';
+      const def = FOE[f.kind], k = ACTOR[f.kind] !== undefined && f.kind !== 'down' ? f.kind : 'dog';
       const art = pack && pack.foes && pack.foes[f.kind];
       const age = s.tick - f.modeAt;
       const crouch = f.mode === 'lunge' && def && age < def.lungeWindup;
@@ -268,7 +274,9 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
       const facingLeft = dash ? f.aimX < f.x : s.x < f.x;
       // Moving modes stride, each foe off its own beat so a pack does not march.
       let id = ACTOR[k];
-      if ((f.mode === 'circle' || dash) && WALK[id]) {
+      // A shambler's wind-up is its own drawing, arms raised, not a squash.
+      if (k === 'shambler' && crouch) { w = 20; hh = 20; id = RAISED; }
+      else if ((f.mode === 'circle' || dash) && WALK[id]) {
         let beat = 0; for (const ch of String(f.id)) beat = (beat * 31 + ch.charCodeAt(0)) >>> 0;
         id = WALK[id][((s.tick >> (dash ? 2 : 3)) + beat) & 1];
       }

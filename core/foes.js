@@ -89,6 +89,32 @@ export const FOE = {
     weight: 6,               // a sword's 24 is a 4px tap: nothing. A maul's 48 is 8px: it moves.
     knock: 24,               // its blow throws you a tile
   },
+
+  // The Rotfields' own (plans/the-wide-field.md). They rise from rot while
+  // you stand on it, and once up they come for you, off the rot too. The same
+  // machine as the Sentinel: no orbit, straight at you, committing only from
+  // reach. Slow (half your walk: you can always outwalk one, not a crowd),
+  // tough (twice a dog), and the wind-up is long and drawn as raised arms.
+  shambler: {
+    label: 'shambler',
+    glyph: 'Z',
+    hp: 12,
+    damage: 2,
+    speed: 144,              // half of SPEED: slower than a laden runner
+    foot: 5,
+    wake: 8,                 // it rose for you; it knows where you are
+    orbit: 0,
+    orbitWobble: 0, orbitPeriod: 1,
+    circleTicks: [15, 25],   // between swipes, once in reach
+    strikeRange: 24,
+    lungeWindup: 18,         // arms up: the cue to dodge
+    lungeSpeed: 320,
+    lungeTicks: 26,
+    recoverTicks: 30,
+    staggerTicks: 12,
+    weight: 2,
+    knock: 14,
+  },
 };
 
 export const foeAt = (kind) => FOE[kind];

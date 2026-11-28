@@ -23,7 +23,7 @@ import { createState, spawnIn, UNITS } from '../sim/state.js';
 import { step, enterRoom } from '../sim/step.js';
 import combat from '../systems/combat/index.js';
 import { VERB } from '../sim/frame.js';
-import { floorPlan, floorCount, fieldPlan, contentsOf } from '../core/gen.js';
+import { floorPlan, floorCount, fieldPlan, contentsOf, roomTiles, T } from '../core/gen.js';
 import { foesOf, FOE } from '../core/foes.js';
 import { campStations } from '../core/camp.js';
 
@@ -90,6 +90,12 @@ scene('a swing', fight((s) => { s.foes = []; step(s, 1 << VERB.ATTACK, [combat])
 scene('a roll', fight((s) => { s.foes = []; for (let i = 0; i < 4; i++) step(s, 1 << VERB.RIGHT, [combat]); step(s, (1 << VERB.RIGHT) | (1 << VERB.DODGE), [combat]); step(s, 1 << VERB.RIGHT, [combat]); }));
 scene('a death’s ring and a blast', fight((s) => { s.pops = [{ x: s.x + 30 * UNITS, y: s.y, at: s.tick - 3, kind: 'dog' }]; s.blasts = [{ x: s.x, y: s.y - 30 * UNITS, r: 16 * UNITS, at: s.tick - 1, site: s.site, floor: s.floor, room: s.room, linger: 20, hit: [] }]; }));
 scene('arriving on a floor', fight((s) => { s.arrivedAt = s.tick - 4; }));
+scene('a shambler winding up, on the rot', () => {
+  let room = 0, most = -1;
+  for (let r = 0; r < 63; r++) { const n = [...roomTiles(SEED, 0, -1, r).grid].filter((g) => g === T.ROT).length; if (n > most) { most = n; room = r; } }
+  const s = at(0, -1, room); s.foes = [{ id: 'rise:x', kind: 'shambler', x: s.x + 30 * UNITS, y: s.y, hp: 12, mode: 'lunge', modeAt: s.tick - 5, spin: 1, aimX: s.x, aimY: s.y, vx: 0, vy: 0 }];
+  return s;
+});
 
 const TITLE = { cur: 0, confirm: -1, note: 'a note', slots: [
   { n: 0, save: {}, summary: { where: 'in camp', scrap: 34, deaths: 1, moves: 13, version: '0.9.0' }, bad: false },
