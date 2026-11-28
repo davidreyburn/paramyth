@@ -333,6 +333,42 @@ ok('generation writes nothing to disk', true, 'pure functions; memo is in-memory
   ok('grass never grows underground', grassUnder === 0, `${grassUnder} tiles`);
   ok('nothing hunts you in the camp', inCamp === 0);
   ok('but something sometimes hunts on the Field', hunted > 0, `${hunted} field rooms with a foe, of ${worlds * (FW * FH - 1)}`);
+  // Step 3: tracks, buildings, ruins (plans/the-wide-field.md).
+  {
+    const { trackEdges, contentsOf: co } = await import('../core/gen.js');
+    let joined = true, routes = 0, ruinsIn = 0, ruins = 0, salvage = 0, sealed = 0, shut = 0;
+    for (let w = 0; w < 6; w++) {
+      const seed = SEED + w * 7919;
+      for (const [room, edges] of trackEdges(seed)) {
+        if (room === FIELD_CAMP) continue;            // the camp's yard is all track
+        routes++;
+        const g = rt(seed, 0, -1, room).grid;
+        const at = (x, y) => g[y * COLS + x] === T.TRACK;
+        // Each edge the track crosses has track on this side, and the neighbour on the other.
+        for (const e of edges) {
+          const here = e === 'w' ? at(0, 8) && at(0, 9) : e === 'e' ? at(COLS - 1, 8) && at(COLS - 1, 9)
+                     : e === 'n' ? at(7, 0) && at(8, 0) : at(7, ROWS - 1) && at(8, ROWS - 1);
+          const nb = room + (e === 'w' ? -1 : e === 'e' ? 1 : e === 'n' ? -FW : FW);
+          const back = { w: 'e', e: 'w', n: 's', s: 'n' }[e];
+          if (!here || !(nb === FIELD_CAMP || (trackEdges(seed).get(nb) || new Set()).has(back))) joined = false;
+        }
+      }
+      for (const room of fieldPlan(seed).cells) {
+        if (room === FIELD_CAMP) continue;
+        const t_ = rt(seed, 0, -1, room);
+        if ((t_.features || []).includes('ruin')) {
+          ruins++;
+          if ([...t_.grid].some((g, i) => g === T.FLOOR && t_.reach[i])) ruinsIn++;
+        }
+        for (const c of co(seed, 0, -1, room)) { salvage++; if (!t_.reach[c.tile]) sealed++; }
+        if ([...t_.grid].some((g, i) => (g === T.ROOF || g === T.DOOR) && t_.reach[i])) shut++;
+      }
+    }
+    ok('every track crosses its edges where its neighbour expects it', joined && routes > 0, `${routes} track rooms`);
+    ok('every ruin can be walked into', ruinsIn === ruins && ruins > 0, `${ruinsIn}/${ruins}`);
+    ok('the Field holds salvage, and none of it sealed away', salvage > 0 && sealed === 0, `${salvage} things, ${sealed} sealed`);
+    ok('a building is shut: no roof or door is ever stood on', shut === 0);
+  }
   const s = createState(SEED);
   ok('a new game begins in the camp, friendly and daylit', s.room === FIELD_CAMP && friendly(s) && surface(s));
   s.room = FIELD_CAMP + 1;

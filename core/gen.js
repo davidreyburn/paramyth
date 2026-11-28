@@ -396,52 +396,155 @@ export function fieldPlan(seed) {
 
 // The mausoleum's face: a small walled front with the stairs inside and the
 // approach open to the south. Stamped whole, so the mouth always reads the same.
+// In the wide Field it stands in the room's north-east, clear of the tracks.
 const MOUTH = ['####', '#>>#', '#>>#', '#..#'];
+const MOUTH_AT = { x: 11, y: 2 };              // its top-left corner
+
+// --- tracks: worn paths from the camp to every mouth -------------------------
+// Rooms are crossed at fixed places, so neighbours agree without asking: two
+// tiles wide, at rows 8-9 across a west or east edge and columns 7-8 across a
+// north or south edge, meeting at the room's junction (columns 7-8, rows 8-9).
+const TRACK_ROWS = [8, 9], TRACK_COLS = [7, 8];
+const trackMemo = new Map();
+export function trackEdges(seed) {
+  if (trackMemo.has(seed)) return trackMemo.get(seed);
+  const edges = new Map();                     // room -> Set of 'n','s','e','w'
+  const add = (r, e) => { if (!edges.has(r)) edges.set(r, new Set()); edges.get(r).add(e); };
+  for (const m of fieldMouths(seed)) {
+    // Across first, then along: the path leaves the camp east or west, then turns.
+    let x = fx(FIELD_CAMP), y = fy(FIELD_CAMP);
+    const tx = fx(m.room), ty = fy(m.room);
+    while (x !== tx) { const nx = x + Math.sign(tx - x); add(y * FW + x, nx > x ? 'e' : 'w'); add(y * FW + nx, nx > x ? 'w' : 'e'); x = nx; }
+    while (y !== ty) { const ny = y + Math.sign(ty - y); add(y * FW + x, ny > y ? 's' : 'n'); add(ny * FW + x, ny > y ? 'n' : 's'); y = ny; }
+  }
+  trackMemo.set(seed, edges);
+  return edges;
+}
 
 function fieldRoom(seed, site, room, plan) {
+  site = 0;
   const g = new Uint8Array(COLS * ROWS).fill(T.GRASS);
-  const gx = fx(room), gy = fy(room);
+  const gx = fx(room), gy = fy(room), ring = fieldRing(room);
+  const k = [seed, room];
 
-  // Where the world ends, a line of boulders. Where a room continues, the edge
-  // is open its whole length: crossing is walking, not a doorway. Corners are
-  // always solid so nothing leaves diagonally into a room that is not there.
+  // Where the world ends, an earth bank (plans/field-terrain.md). Everywhere
+  // else the edge is open its whole length: crossing is walking.
   const openN = gy > 0, openS = gy + 1 < FH, openW = gx > 0, openE = gx + 1 < FW;
-  // An earth bank, not boulders: the edge used to be rubble, and a cap opened
-  // the end of the world (plans/field-terrain.md).
   for (let x = 0; x < COLS; x++) { if (!openN) g[x] = T.BANK; if (!openS) g[(ROWS - 1) * COLS + x] = T.BANK; }
   for (let y = 0; y < ROWS; y++) { if (!openW) g[y * COLS] = T.BANK; if (!openE) g[y * COLS + COLS - 1] = T.BANK; }
-  for (const c of [0, COLS - 1, (ROWS - 1) * COLS, ROWS * COLS - 1]) g[c] = T.BANK;
+  // A corner is solid only where it meets the world's edge, so nothing leaves
+  // diagonally into a room that is not there; inside the Field corners are grass.
+  if (!openN || !openW) g[0] = T.BANK;
+  if (!openN || !openE) g[COLS - 1] = T.BANK;
+  if (!openS || !openW) g[(ROWS - 1) * COLS] = T.BANK;
+  if (!openS || !openE) g[ROWS * COLS - 1] = T.BANK;
+
+  // Nothing is built on the track, the mouth, or the two tiles inside the edge.
+  const reserved = new Uint8Array(COLS * ROWS);
+  const reserve = (x0, y0, x1, y1) => { for (let y = Math.max(0, y0); y <= Math.min(ROWS - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(COLS - 1, x1); x++) reserved[y * COLS + x] = 1; };
+  const lay = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) g[y * COLS + x] = T.TRACK; reserve(x0 - 1, y0 - 1, x1 + 1, y1 + 1); };
 
   const mouth = siteAt(seed, room) >= 0;
-  const cx = COLS >> 1, cy = ROWS >> 1;
-  const nearMouth = (x, y) => mouth && x >= cx - 4 && x < cx + 4 && y >= cy - 5 && y < cy + 4;
-
-  // Boulders and broken monuments, hashed. Obstruction is content: a cap opens
-  // a boulder; a monument is masonry and stays.
-  const n = hrange(3, 6, seed, site, room, 0xf1e2);
-  for (let i = 0; i < n; i++) {
-    const monument = hchance(1, 3, seed, site, room, i, 0xf1e5);
-    const w = monument ? hrange(1, 2, seed, site, room, i, 0xf1e6) : hrange(2, 3, seed, site, room, i, 0xf1e6);
-    const hgt = monument ? hrange(2, 3, seed, site, room, i, 0xf1e7) : hrange(1, 2, seed, site, room, i, 0xf1e7);
-    const x0 = hrange(3, COLS - 4 - w, seed, site, room, i, 0xf1e3), y0 = hrange(2, ROWS - 3 - hgt, seed, site, room, i, 0xf1e4);
-    for (let y = y0; y < y0 + hgt; y++)
-      for (let x = x0; x < x0 + w; x++)
-        if (!nearMouth(x, y)) g[y * COLS + x] = monument ? T.RUIN : T.OUTCROP;
+  const edges = trackEdges(seed).get(room) || new Set();
+  const [c0, c1] = TRACK_COLS, [r0, r1] = TRACK_ROWS;
+  if (edges.has('w')) lay(0, r0, c1, r1);
+  if (edges.has('e')) lay(c0, r0, COLS - 1, r1);
+  if (edges.has('n')) lay(c0, 0, c1, r1);
+  if (edges.has('s')) lay(c0, r0, c1, ROWS - 1);
+  if (mouth) {
+    // The spur from the junction to the mouth's open front.
+    lay(c0, r0, MOUTH_AT.x + 2, r1);
+    lay(MOUTH_AT.x + 1, MOUTH_AT.y + MOUTH.length, MOUTH_AT.x + 2, r1);
+    reserve(MOUTH_AT.x - 1, MOUTH_AT.y - 1, MOUTH_AT.x + 4, MOUTH_AT.y + MOUTH.length);
   }
+
+  // Features, by ring. Each is tried at a few hashed places and kept only where
+  // it overlaps nothing reserved and nothing else (with a tile between).
+  // Everything stays two tiles inside the edges, so a ring of open ground
+  // always joins every edge of the room to every other.
+  const taken = new Uint8Array(COLS * ROWS);
+  const free = (x0, y0, w, h) => {
+    if (x0 < 2 || y0 < 2 || x0 + w > COLS - 2 || y0 + h > ROWS - 2) return false;
+    for (let y = y0 - 1; y <= y0 + h; y++) for (let x = x0 - 1; x <= x0 + w; x++) if (taken[y * COLS + x] || reserved[y * COLS + x]) return false;
+    return true;
+  };
+  const protect = [];
+  const place = (kind, n) => {
+    const [w, h] = SIZES[kind](k, n);
+    for (let tries = 0; tries < 24; tries++) {
+      const x0 = hrange(2, COLS - 2 - w, ...k, n, tries, 0xf1e3), y0 = hrange(2, ROWS - 2 - h, ...k, n, tries, 0xf1e4);
+      if (!free(x0, y0, w, h)) continue;
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) taken[y * COLS + x] = 1;
+      BUILD[kind](g, x0, y0, w, h, (...v) => h_(...k, n, ...v), protect);
+      return true;
+    }
+    return false;
+  };
+  const h_ = (...v) => h(...v);
+  const pick = (table, n) => { const r = h(...k, n, 0xf1e5) % 100; let acc = 0; for (const [kind, p] of table) { acc += p; if (r < acc) return kind; } return null; };
+  const major = mouth ? null : pick(ring === 'near' ? [['ruin', 30]] : ring === 'far' ? [['building', 45], ['ruin', 40], ['copse', 15]] : [['ruin', 60], ['building', 40]], 1);
+  const built = major && place(major, 1) ? major : null;
+  const smalls = hrange(ring === 'outer' ? 2 : 1, ring === 'near' ? 2 : 3, ...k, 0xf1e2);
+  for (let n = 0; n < smalls; n++) place(h(...k, n, 0xf1e6) % 3 === 0 ? 'copse' : 'outcrop', 10 + n);
 
   if (mouth) {
     for (let r = 0; r < MOUTH.length; r++)
       for (let c = 0; c < MOUTH[r].length; c++) {
-        const ch = MOUTH[r][c], i = (cy - 3 + r) * COLS + (cx - 2 + c);
+        const ch = MOUTH[r][c], i = (MOUTH_AT.y + r) * COLS + (MOUTH_AT.x + c);
         g[i] = ch === '#' ? T.RUIN : ch === '>' ? T.STAIR_D : T.GRASS;   // dressed stone, as the monuments
       }
   }
 
   const reach = mainSpace(g);
-  const protect = [];
   for (let i = 0; i < g.length; i++) if (g[i] === T.STAIR_D) protect.push(i);
-  return { grid: g, archetype: 'field', era: FIELD_ERA, plan, reach, protect };
+  const kinds = [built, mouth ? 'mouth' : null].filter(Boolean);
+  return { grid: g, archetype: 'field', features: kinds, ring, era: FIELD_ERA, plan, reach, protect };
 }
+
+// The Field's features: their sizes, and how each is laid down.
+const SIZES = {
+  outcrop:  (k, n) => [hrange(2, 3, ...k, n, 0xf1e6), hrange(1, 2, ...k, n, 0xf1e7)],
+  copse:    (k, n) => [hrange(2, 4, ...k, n, 0xf1e6), hrange(2, 3, ...k, n, 0xf1e7)],
+  building: (k, n) => [hrange(4, 6, ...k, n, 0xf1e6), hrange(3, 4, ...k, n, 0xf1e7)],
+  ruin:     (k, n) => [hrange(5, 7, ...k, n, 0xf1e6), hrange(4, 5, ...k, n, 0xf1e7)],
+};
+const BUILD = {
+  outcrop(g, x0, y0, w, h) { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) g[y * COLS + x] = T.OUTCROP; },
+  copse(g, x0, y0, w, h, hh) {
+    // Trees as one mass, its corners sometimes bare so it reads as grown.
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+      const corner = (x === x0 || x === x0 + w - 1) && (y === y0 || y === y0 + h - 1);
+      if (!corner || hh(x, y, 0xc0) % 2) g[y * COLS + x] = T.COPSE;
+    }
+  },
+  // Whole and shut: a roof seen from above, the front wall along its foot, and
+  // a door in the front that does not open.
+  building(g, x0, y0, w, h, hh) {
+    for (let y = y0; y < y0 + h - 1; y++) for (let x = x0; x < x0 + w; x++) g[y * COLS + x] = T.ROOF;
+    for (let x = x0; x < x0 + w; x++) g[(y0 + h - 1) * COLS + x] = T.FACADE;
+    g[(y0 + h - 1) * COLS + x0 + 1 + (hh(0xd0) % (w - 2))] = T.DOOR;
+  },
+  // Roofless and broken, and you can go in: dressed stone round a flagged
+  // floor, a doorway in one side, a gap or two elsewhere, rubble within.
+  ruin(g, x0, y0, w, h, hh, protect) {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+      const edge = x === x0 || y === y0 || x === x0 + w - 1 || y === y0 + h - 1;
+      g[y * COLS + x] = edge ? T.RUIN : T.FLOOR;
+    }
+    // The doorway: two tiles in the south side, kept clear of anything solid.
+    const d = x0 + 1 + (hh(0xd1) % (w - 3));
+    for (const x of [d, d + 1]) { g[(y0 + h - 1) * COLS + x] = T.FLOOR; protect.push((y0 + h - 1) * COLS + x); }
+    // A breach in another wall, often.
+    if (hh(0xd2) % 3) {
+      const side = hh(0xd3) % 3;
+      if (side === 0) g[y0 * COLS + x0 + 1 + (hh(0xd4) % (w - 2))] = T.FLOOR;
+      else if (side === 1) g[(y0 + 1 + (hh(0xd4) % (h - 2))) * COLS + x0] = T.FLOOR;
+      else g[(y0 + 1 + (hh(0xd4) % (h - 2))) * COLS + x0 + w - 1] = T.FLOOR;
+    }
+    // Rubble inside, away from the doorway.
+    if (hh(0xd5) % 2 && h > 3) g[(y0 + 1) * COLS + x0 + 1 + (hh(0xd6) % (w - 2))] = T.RUBBLE;
+  },
+};
 
 export const isSolid = (grid, tx, ty) =>
   tx >= 0 && ty >= 0 && tx < COLS && ty < ROWS ? solidTile(grid[ty*COLS + tx]) : false;
@@ -504,14 +607,19 @@ function keepsWayOut(grid, protect, blockedSet, extra) {
 }
 
 export function contentsOf(seed, site, floor, room) {
-  if (floor < 0) return [];                  // nobody leaves salvage lying in camp
+  if (floor < 0 && room === FIELD_CAMP) return [];   // nobody leaves salvage lying in camp
+  if (floor < 0) site = 0;
   const key = `${seed}|${site}|${floor}|${room}`;
   const hit = contentsMemo.get(key);
   if (hit) return hit;
 
   const { grid, protect } = roomTiles(seed, site, floor, room);
   const depth = absDepth(floor);
-  const n = hrange(2, 6, seed, site, floor, room, 0xc000);
+  // On the Field, salvage lies only in ruins (on their flagged floor, which is
+  // what freeFloorTile looks for), and more of it toward the rot.
+  const ring = floor < 0 ? fieldRing(room) : null;
+  const n = floor < 0 ? hrange(ring === 'near' ? 1 : 2, ring === 'outer' ? 5 : 3, seed, site, floor, room, 0xc000)
+                      : hrange(2, 6, seed, site, floor, room, 0xc000);
   const used = new Set();      // tiles already holding something
   const choke = new Set();     // tiles a solid thing may never stand on
   const solids = new Set();    // solid placements so far

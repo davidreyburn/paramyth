@@ -149,11 +149,67 @@ function fence(p) {
   return g.map((r) => r.join(''));
 }
 
+// The track: worn dirt, a few pebbles, its edges fraying into the grass.
+function track(p) {
+  const mask = massMask(p, { n: 1, s: 1, w: 1, e: 1 }, 2, 1, 0x7a0c);
+  return mask.map((row, y) => row.map((on, x) => {
+    if (!on) return '.';
+    if (edgeOf(mask, x, y)) return hash(0x7a0d, x, y, p.col, p.row) < 0.5 ? '#' : '.';
+    return hash(0x7a0e, x, y) < 0.07 ? '@' : '#';
+  }).join(''));
+}
+
+// A roof from above: shingle courses with staggered joints; the eaves, where
+// the roof ends over open ground, in shadow.
+function roof(p) {
+  const mask = massMask(p, { n: 1, s: 0, w: 1, e: 1 }, 1, 0, 0x7a0f);
+  return mask.map((row, y) => row.map((on, x) => {
+    if (!on) return '.';
+    if (edgeOf(mask, x, y)) return '@';
+    if (y % 4 === 3) return '@';
+    if ((x + (Math.floor(y / 4) % 2 ? 3 : 0)) % 6 === 0) return '@';
+    return '#';
+  }).join(''));
+}
+
+// The front wall under the eaves: shadow at the top, whitewashed planks, a
+// stone footing. Its ends are outlined where the wall stops.
+function facade(p, door = false) {
+  const o = opens(p);
+  return [...Array(N)].map((_, y) => [...Array(N)].map((_, x) => {
+    if (!door && ((o.w && x === 0) || (o.e && x === N - 1))) return '@';   // a door sits inside the wall
+    if (y < 3 || y >= N - 3) return '@';
+    if (door && x >= 6 && x <= 13) {
+      if (x === 6 || x === 13 || y === 3) return '#';
+      return (x === 9 || x === 10) ? '#' : (y === 11 && x === 11) ? '#' : '@';
+    }
+    return x % 5 === 2 ? '@' : '#';
+  }).join(''));
+}
+
+// A copse: leaf clumps with dark hollows between, ragged at the rim, the foot
+// in shadow.
+function copse(p) {
+  const mask = massMask(p, { n: 2, s: 3, w: 2, e: 2 }, 5, 2, 0xc095);
+  return mask.map((row, y) => row.map((on, x) => {
+    if (!on) return '.';
+    if (edgeOf(mask, x, y)) return '@';
+    if (reach(mask, x, y, 0, 1) <= 2) return '@';
+    const cx = (x + 3 * (Math.floor(y / 5) % 2)) % 6, cy = y % 5;
+    return (cx === 0 || cy === 0) && hash(0xc096, x, y) < 0.7 ? '@' : '#';
+  }).join(''));
+}
+
 const TYPES = [
   ['bank', 'the earth bank: the world ends at the foot of a barrow', bank],
   ['outcrop', 'the outcrop: rock a cap can open', outcrop],
-  ['ruin', 'the ruin: a monument’s dressed stone', ruin],
-  ['fence', 'the fence: the Company’s palisade round the camp', fence],
+  ['ruin', 'the ruin: a monument\u2019s dressed stone', ruin],
+  ['fence', 'the fence: the Company\u2019s palisade round the camp', fence],
+  ['track', 'the track: a worn path from the camp to the mouths', track],
+  ['roof', 'a roof: a building that is whole and shut', roof],
+  ['facade', 'its front wall', (p) => facade(p)],
+  ['door', 'its door, which does not open', (p) => facade(p, true)],
+  ['copse', 'a copse: trees as one mass', copse],
 ];
 
 // Lay out: each type a block of COLS x 3 cells, types stacked.

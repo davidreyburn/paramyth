@@ -119,7 +119,8 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
 
   const FLAT = { FLOOR: '#2b2521', WALL: '#4a443f', RUBBLE: '#736d6a', SARC: '#b1afa8', NICHE: '#16130f',
                  STAIR_D: '#d77000', STAIR_U: '#e5cba6', GRASS: '#3d4a2a',
-                 BANK: '#4a5a30', OUTCROP: '#6b655e', RUIN: '#8a857a', FENCE: '#6b4a24' };
+                 BANK: '#4a5a30', OUTCROP: '#6b655e', RUIN: '#8a857a', FENCE: '#6b4a24',
+                 TRACK: '#7a6a4f', ROOF: '#6b4530', FACADE: '#9a907e', DOOR: '#6b4a24', COPSE: '#3e5428' };
 
   function room(s, tone) {
     const grid = gridOf(s);
@@ -592,6 +593,7 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
         for (let i = 0; i < g.length; i++) {
           const t = g[i], hex = t === T.STAIR_D ? P.ember : t === T.STAIR_U ? P.parchment
                               : t === T.WALL || t === T.RUIN ? '#5a534c' : t === T.BANK ? '#3f4a2c' : t === T.FENCE ? '#6b4a24'
+                              : t === T.ROOF || t === T.FACADE || t === T.DOOR ? '#6b4530' : t === T.COPSE ? '#2f4220' : t === T.TRACK ? '#4a3f2e'
                               : t === T.RUBBLE || t === T.SARC || t === T.OUTCROP ? '#3a342e' : null;
           if (hex) host.fill(x + (i % COLS) * K, y + ((i / COLS) | 0) * K, K, K, ui(hex));
         }

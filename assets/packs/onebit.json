@@ -349,6 +349,171 @@
         "dark": "#3a2513"
       },
       "_": "The Company's palisade round the camp: posts, and rails toward the next post. Timber, the barrel's tone."
+    },
+    "TRACK": {
+      "kind": "nineslice",
+      "base": "GROUND",
+      "shade": 1,
+      "sheet": "terrain",
+      "origin": [
+        0,
+        12
+      ],
+      "inner": {
+        "nw": [
+          3,
+          0
+        ],
+        "ne": [
+          4,
+          0
+        ],
+        "sw": [
+          3,
+          1
+        ],
+        "se": [
+          4,
+          1
+        ]
+      },
+      "tone": {
+        "light": "#9a8463",
+        "dark": "#5a4a33"
+      },
+      "_": "A worn dirt path from the camp to the mouths (plans/the-wide-field.md). Walked on."
+    },
+    "ROOF": {
+      "kind": "nineslice",
+      "base": "GROUND",
+      "shade": 1,
+      "sheet": "terrain",
+      "origin": [
+        0,
+        15
+      ],
+      "inner": {
+        "nw": [
+          3,
+          0
+        ],
+        "ne": [
+          4,
+          0
+        ],
+        "sw": [
+          3,
+          1
+        ],
+        "se": [
+          4,
+          1
+        ]
+      },
+      "tone": {
+        "light": "#8a5a3a",
+        "dark": "#3a2418"
+      },
+      "_": "A whole building's roof, seen from above. Shut: nothing goes in."
+    },
+    "FACADE": {
+      "kind": "nineslice",
+      "base": "GROUND",
+      "shade": 1,
+      "sheet": "terrain",
+      "origin": [
+        0,
+        18
+      ],
+      "inner": {
+        "nw": [
+          3,
+          0
+        ],
+        "ne": [
+          4,
+          0
+        ],
+        "sw": [
+          3,
+          1
+        ],
+        "se": [
+          4,
+          1
+        ]
+      },
+      "tone": {
+        "light": "#b8ad98",
+        "dark": "#4a4238"
+      },
+      "_": "The building's front wall, along the roof's foot."
+    },
+    "DOOR": {
+      "kind": "nineslice",
+      "base": "GROUND",
+      "shade": 1,
+      "sheet": "terrain",
+      "origin": [
+        0,
+        21
+      ],
+      "inner": {
+        "nw": [
+          3,
+          0
+        ],
+        "ne": [
+          4,
+          0
+        ],
+        "sw": [
+          3,
+          1
+        ],
+        "se": [
+          4,
+          1
+        ]
+      },
+      "tone": {
+        "light": "#a4763a",
+        "dark": "#3a2513"
+      },
+      "_": "A door in the front wall, which does not open."
+    },
+    "COPSE": {
+      "kind": "nineslice",
+      "base": "GROUND",
+      "shade": 1,
+      "sheet": "terrain",
+      "origin": [
+        0,
+        24
+      ],
+      "inner": {
+        "nw": [
+          3,
+          0
+        ],
+        "ne": [
+          4,
+          0
+        ],
+        "sw": [
+          3,
+          1
+        ],
+        "se": [
+          4,
+          1
+        ]
+      },
+      "tone": {
+        "light": "#5f7d3c",
+        "dark": "#22301a"
+      },
+      "_": "Trees as one mass, on the Field."
     }
   },
   "player": {
