@@ -30,3 +30,6 @@ brick/out/
 
 # Desktop runs of the Brick build keep their saves here.
 .saves/
+
+# PortMaster zips built by brick/package.sh.
+dist/

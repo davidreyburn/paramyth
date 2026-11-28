@@ -25,6 +25,7 @@
 #include <linux/fb.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <zlib.h>
 #include <SDL2/SDL.h>
 #include "quickjs.h"
 #include "quickjs-libc.h"
@@ -215,6 +216,75 @@ static JSValue h_removeFile(JSContext *ctx, JSValueConst this_val, int argc, JSV
   int ok = unlink(path) == 0 || errno == ENOENT;
   JS_FreeCString(ctx, path);
   return JS_NewBool(ctx, ok);
+}
+
+// loadCells(path, 0xLIGHT, 0xDARK, tile) -> { cols, rows, tile, data }
+// Reads a pack sheet as it ships (an unmodified PNG: 8-bit RGBA, not
+// interlaced) and splits it, in memory, into tile x tile cells of 0 clear,
+// 1 nearer the light tone, 2 nearer the dark: what tonedSheet() does to the
+// same file in the browser. The sheet itself is never altered or written.
+static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+static JSValue h_loadCells(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  uint32_t light, dark; int32_t T;
+  const char *path = JS_ToCString(ctx, argv[0]);
+  if (!path) return JS_EXCEPTION;
+  if (JS_ToUint32(ctx, &light, argv[1]) || JS_ToUint32(ctx, &dark, argv[2]) || JS_ToInt32(ctx, &T, argv[3])) { JS_FreeCString(ctx, path); return JS_EXCEPTION; }
+  size_t n; uint8_t *f = js_load_file(ctx, &n, path);
+  JS_FreeCString(ctx, path);
+  if (!f) return JS_NULL;                                    // a missing sheet is not fatal: flat colour
+  JSValue res = JS_NULL;
+  uint8_t *idat = NULL, *raw = NULL, *out = NULL; size_t il = 0;
+  uint32_t w = 0, h = 0;
+  if (n < 8 || memcmp(f, "\x89PNG\r\n\x1a\n", 8)) goto done;
+  for (size_t p = 8; p + 12 <= n; ) {
+    uint32_t len = be32(f + p); const uint8_t *type = f + p + 4, *d = f + p + 8;
+    if (p + 12 + len > n) goto done;
+    if (!memcmp(type, "IHDR", 4)) { w = be32(d); h = be32(d + 4); if (d[8] != 8 || d[9] != 6 || d[12] != 0) goto done; }
+    else if (!memcmp(type, "IDAT", 4)) { uint8_t *g = realloc(idat, il + len); if (!g) goto done; idat = g; memcpy(idat + il, d, len); il += len; }
+    else if (!memcmp(type, "IEND", 4)) break;
+    p += 12 + len;
+  }
+  if (!w || !h || !idat || T <= 0) goto done;
+  uLongf rl = (uLongf)h * (1 + w * 4);
+  raw = malloc(rl); if (!raw || uncompress(raw, &rl, idat, il) != Z_OK) goto done;
+  size_t st = (size_t)w * 4;
+  uint8_t *px = malloc(st * h); if (!px) goto done;
+  for (uint32_t y = 0; y < h; y++) {                         // undo the PNG row filters
+    const uint8_t *s = raw + (size_t)y * (st + 1) + 1; uint8_t ft = s[-1], *r = px + y * st, *u = y ? r - st : NULL;
+    for (size_t i = 0; i < st; i++) {
+      int a = i >= 4 ? r[i - 4] : 0, b = u ? u[i] : 0, c = (u && i >= 4) ? u[i - 4] : 0, v = s[i];
+      if (ft == 1) v += a; else if (ft == 2) v += b; else if (ft == 3) v += (a + b) >> 1;
+      else if (ft == 4) { int pa = abs(b - c), pb = abs(a - c), pc = abs(a + b - 2 * c); v += (pa <= pb && pa <= pc) ? a : pb <= pc ? b : c; }
+      r[i] = (uint8_t)v;
+    }
+  }
+  int cols = w / T, rows = h / T;
+  out = calloc((size_t)cols * rows * T * T, 1);
+  if (out) {
+    int lr = light >> 16 & 255, lg = light >> 8 & 255, lb = light & 255, dr = dark >> 16 & 255, dg = dark >> 8 & 255, db = dark & 255;
+    for (int cy = 0; cy < rows; cy++) for (int cx = 0; cx < cols; cx++)
+      for (int y = 0; y < T; y++) for (int x = 0; x < T; x++) {
+        const uint8_t *q = px + ((size_t)(cy * T + y) * w + cx * T + x) * 4;
+        if (q[3] < 8) continue;
+        int nl = abs(q[0] - lr) + abs(q[1] - lg) + abs(q[2] - lb), nd = abs(q[0] - dr) + abs(q[1] - dg) + abs(q[2] - db);
+        out[((size_t)(cy * cols + cx) * T + y) * T + x] = nl <= nd ? 1 : 2;
+      }
+    res = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, res, "cols", JS_NewInt32(ctx, cols));
+    JS_SetPropertyStr(ctx, res, "rows", JS_NewInt32(ctx, rows));
+    JS_SetPropertyStr(ctx, res, "tile", JS_NewInt32(ctx, T));
+    JSValue ab = JS_NewArrayBufferCopy(ctx, out, (size_t)cols * rows * T * T);
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue ctor = JS_GetPropertyStr(ctx, global, "Uint8Array");
+    JS_FreeValue(ctx, global);
+    JSValue arr = JS_CallConstructor(ctx, ctor, 1, &ab);
+    JS_FreeValue(ctx, ctor); JS_FreeValue(ctx, ab);
+    JS_SetPropertyStr(ctx, res, "data", arr);
+  }
+  free(px);
+done:
+  free(idat); free(raw); free(out); js_free(ctx, f);
+  return res;
 }
 
 static JSValue h_log(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
@@ -618,6 +688,7 @@ static const JSCFunctionListEntry host_funcs[] = {
   JS_CFUNC_DEF("cpu", 0, h_cpu),
   JS_CFUNC_DEF("readText", 1, h_readText),
   JS_CFUNC_DEF("readBytes", 1, h_readBytes),
+  JS_CFUNC_DEF("loadCells", 4, h_loadCells),
   JS_CFUNC_DEF("readFile", 1, h_readFile),
   JS_CFUNC_DEF("writeFile", 2, h_writeFile),
   JS_CFUNC_DEF("removeFile", 1, h_removeFile),

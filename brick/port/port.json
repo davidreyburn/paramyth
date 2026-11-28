@@ -1,0 +1,42 @@
+{
+    "version": 4,
+    "name": "paramyth.zip",
+    "items": [
+        "Paramyth.sh",
+        "paramyth/"
+    ],
+    "items_opt": null,
+    "attr": {
+        "title": "Paramyth",
+        "porter": [
+            "davidreyburn"
+        ],
+        "desc": "A salvage game in the Barrowlands. You are a Worker at a camp above a mausoleum-continent of tombs: you go down, you take what you can carry, and the whole game is deciding what that is. Every object carries a history you mostly cannot read, and what it is worth depends on whose it was.",
+        "desc_md": null,
+        "inst": "Ready to run. Saves are kept in /userdata/system/configs/paramyth/, so updating or removing the port keeps them. Hold Start to save and quit.",
+        "inst_md": null,
+        "genres": [
+            "rpg",
+            "action"
+        ],
+        "image": {
+            "screenshot": "screenshot.png",
+            "covers": [],
+            "thumbnail": null,
+            "video": null
+        },
+        "rtr": true,
+        "exp": true,
+        "runtime": [],
+        "store": [],
+        "availability": "full",
+        "reqs": [
+            "knulli",
+            "trimui-brick"
+        ],
+        "arch": [
+            "aarch64"
+        ],
+        "min_glibc": "2.35"
+    }
+}

@@ -4,6 +4,71 @@
 
 ---
 
+## 2026-11-28 — the Brick: one simulation, and pixels in C
+
+**What.** A port to the TrimUI Brick (Knulli, four Cortex-A53, a 1024×768
+panel at 400 PPI). The game's JavaScript runs unchanged in QuickJS-ng,
+embedded in a small C host; the host draws an 8-bit canvas of colour numbers,
+lights it, scales it 3× and writes the framebuffer directly. Rooms became
+screen-sized, 17 × 12.
+
+**Why.** Python and pygame were the proven path on this device, but a second
+simulation would have broken replay, the load-bearing gate. QuickJS keeps one
+codebase and the device's own SDL; the risk was speed, so the spike measured
+it before anything was built.
+
+**Evidence.** Identical world and state hashes on V8 and QuickJS. A game tick
+0.3–1.6 ms. Drawing per pixel in JS: 156 ms a frame, 6 fps. Moved to C: under
+10 ms. Through SDL's window surface: 68% of a core at 30 fps; straight into
+`/dev/fb0`: 38%; writing only changed pixels and keeping the room: 15% standing,
+26% walking. In play, with the browser's lamp: 25–33%.
+
+**Outcome.** The stack held and its own fallback became the design: decide in
+JS, draw in C. Two lessons the device taught that the desktop could not: a
+plain circle of light and a 9-pixel font both looked fine on a monitor. The
+first session on the device was a death the player could not see coming,
+because none of the browser's telegraphs had been ported.
+
+---
+
+## 2026-11-28 — the sheets ship as they are
+
+**What.** The Brick first drew the licensed tileset from cells converted at
+build time. Before the first zip, that was replaced: the zip carries the
+sheets byte for byte, and the host splits them into cells in memory at launch.
+
+**Why.** The pack's terms forbid redistributing it modified, and AI-modified
+versions in particular; NOTICE promises the sheets are only read and recoloured
+at draw time. A converted copy, made by a tool an AI wrote, in a zip, was the
+one thing the terms rule out. The title also lacked the credit the terms ask for.
+
+**Evidence.** `brick/build/stage.mjs` copies the sheets unmodified; the zip's
+`art/` holds the four PNGs and nothing derived. The Brick's title credits the set.
+
+**Outcome.** Same picture, same cost, and the port keeps the promise the
+browser keeps. Whether a zip may be shared publicly is still David's call; the
+packaging script says so.
+
+---
+
+## 2026-11-28 — the end of the world was breakable
+
+**What.** The Field's edge was a line of rubble, and a cap breaks rubble. A cap
+set against the edge opened three tiles of it. The edge is now an earth bank
+(`T.BANK`) that nothing opens; obstacles are outcrops a cap still opens, and
+monuments are ruins. The camp's walls stayed stone, on David's word.
+
+**Why.** Found on the Brick for a different reason: David said the overworld's
+rubble looked bad, square edges miscoloured. Every boulder was drawn on the
+dungeon's floor slab. Looking at why one tile did three jobs found the hole.
+
+**Evidence.** The gate was written first and failed (`opened 0:-1:1:4 5 6`),
+then held.
+
+**Outcome.** A visual complaint about one tile was a semantics bug about three.
+
+---
+
 ## 2026-09-26 — Society is a lookup, not a dimension
 
 **What.** The base layer — mark, origin, wear — needed each object to have a

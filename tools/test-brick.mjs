@@ -9,16 +9,16 @@
 // - the interface and the world stay within their palette bands;
 // - brick/main.js plays from the title to a held Start, and leaves a save.
 //
-// Art: the pack's sheets are converted into a temporary folder. Where the
-// licensed sheets are absent the renderer falls back to flat colour, and
-// the gates still run.
+// Art: the pack's sheets are staged unmodified, as the port ships them, and
+// split by the stand-in's loadCells as the host splits them. Where the
+// licensed sheets are absent the renderer falls back to flat colour.
 
 import { mkdtempSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createHost } from './brick-host.mjs';
-import { createBrickRenderer, readCells, readActors, W, H } from '../render/brick.js';
+import { createHost, stageArt } from './brick-host.mjs';
+import { createBrickRenderer, loadSheets, readActors, W, H } from '../render/brick.js';
 import { createState, spawnIn, UNITS } from '../sim/state.js';
 import { step, enterRoom } from '../sim/step.js';
 import combat from '../systems/combat/index.js';
@@ -35,16 +35,11 @@ const ok = (name, pass, detail = '') => {
 };
 
 // --- art and type ---------------------------------------------------------------------
-const ART = mkdtempSync(join(tmpdir(), 'paramyth-art-'));
-execFileSync('node', [join(ROOT, 'brick/build/pack-art.mjs'), ART], { stdio: 'pipe' });
-const pack = JSON.parse(readFileSync(join(ART, 'onebit.json'), 'utf8'));
-const cells = {};
-for (const n of Object.keys(pack.sheets)) {
-  const f = join(ART, `${n}.cells`);
-  if (existsSync(f)) { const b = readFileSync(f); cells[n] = readCells(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); }
-}
-ok('the art converts', Object.keys(cells).length > 0, Object.keys(cells).join(', ') + (cells.tiles ? '' : ' (no licensed sheets here: flat colour)'));
+const ART = stageArt();
 const host = createHost();
+const pack = JSON.parse(readFileSync(join(ART, 'onebit.json'), 'utf8'));
+const cells = loadSheets(host, pack, ART);
+ok('the sheets load as they ship', Object.keys(cells).length > 0, Object.keys(cells).join(', ') + (cells.tiles ? '' : ' (no licensed sheets here: flat colour)'));
 const fonts = {};
 ['label', 'status', 'body', 'title'].forEach((n, id) => {
   fonts[n] = { id, ...host.font(id, new Uint8Array(readFileSync(join(ROOT, `brick/fonts/${n}.font`)))) };

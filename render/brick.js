@@ -47,7 +47,7 @@ const KEEPER = {
 };
 const FIRST_CELL = 16;
 
-// cells: { [sheetName]: { cols, rows, tile, data: Uint8Array } }, from .cells files.
+// cells: { [sheetName]: { cols, rows, tile, data: Uint8Array } }, from loadSheets().
 // actors: the draft text art, as an array of 20-line cells.
 // fonts: { label, status, body, title }, each { id, w, h } as host.font() returned.
 export function createBrickRenderer(host, { pack = null, cells = {}, actors = [], fonts = null } = {}) {
@@ -614,7 +614,8 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
     host.fill(0, 0, W, H, ui('#050404'));
     sayMid('title', 34, 'PARAMYTH', C.text);
     sayMid('status', 34 + fonts.title.h + 2, 'salvage in the Barrowlands', C.dim);
-    const top = 92, rowH = fonts.body.h + fonts.status.h + 12;
+    sayMid('label', 34 + fonts.title.h + fonts.status.h + 4, '\u00a9 2026 David Reyburn', C.faint);
+    const top = 95, rowH = fonts.body.h + fonts.status.h + 12;
     t.slots.forEach((sl, i) => {
       const on = i === t.cur, y = top + i * rowH;
       box(24, y - 4, W - 48, rowH - 4, on ? C.plateOn : C.panel, on ? C.lamp : C.edge);
@@ -625,19 +626,26 @@ export function createBrickRenderer(host, { pack = null, cells = {}, actors = []
                 : sl.bad ? 'another version \u00b7 X twice to delete' : '';
       say('status', 32, y + fonts.body.h + 1, sub, t.confirm === i ? C.warn : C.dim, W - 64);
     });
-    if (t.note) sayMid('status', H - 40, t.note, C.lead);
-    sayMid('label', H - fonts.label.h - 6, 'A play \u00b7 X delete \u00b7 hold Start to quit', C.dim);
+    if (t.note) sayMid('status', H - 52, t.note, C.lead);
+    sayMid('label', H - fonts.label.h * 2 - 8, 'A play \u00b7 X delete \u00b7 hold Start to quit', C.dim);
+    // The tileset's credit, as its terms ask and NOTICE promises.
+    sayMid('label', H - fonts.label.h - 3, 'art: Playdate Dungeon Tileset by schwarnhild', C.faint);
     host.lamp(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   }
 
   return { draw, title, colours: () => colours.size + uiColours.size, cells: () => cellIds.size };
 }
 
-// Read a .cells file (brick/build/pack-art.mjs) from an ArrayBuffer.
-export function readCells(buf) {
-  const b = new Uint8Array(buf), v = new DataView(buf);
-  if (String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'PMC1') throw new Error('not a .cells file');
-  return { cols: v.getUint16(4, true), rows: v.getUint16(6, true), tile: v.getUint16(8, true), data: b.subarray(10) };
+// The pack's sheets, as they ship in art/<name>.png, split into cells by the
+// host (loadCells) against the pack's two tones. Missing sheets are left out:
+// whatever used them falls back to flat colour.
+export function loadSheets(host, pack, dir) {
+  const hex = (s) => parseInt(s.slice(1), 16), cells = {};
+  for (const name of Object.keys(pack.sheets)) {
+    const c = host.loadCells(`${dir}${name}.png`, hex(pack.twoTone.light), hex(pack.twoTone.dark), pack.tile);
+    if (c) cells[name] = c;
+  }
+  return cells;
 }
 
 // The draft text art, as cells of 20 rows.

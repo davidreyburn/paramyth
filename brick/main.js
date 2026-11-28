@@ -14,7 +14,7 @@ import { step } from '../sim/step.js';
 import combat from '../systems/combat/index.js';
 import { VERB, hasVerb } from '../sim/frame.js';
 import { listSlots, writeSlot, clearSlot, restore, freshSeed, checkpoint, compatible, useStore } from '../app/save.js';
-import { createBrickRenderer, readCells, readActors, W, H } from '../render/brick.js';
+import { createBrickRenderer, loadSheets, readActors, W, H } from '../render/brick.js';
 import { VERSION } from '../core/version.js';
 import { placeHere } from '../sim/record.js';
 
@@ -34,14 +34,12 @@ useStore({
 
 // --- art and type --------------------------------------------------------------------
 function load() {
-  let pack = null;
-  const cells = {};
+  let pack = null, cells = {};
   try {
     pack = JSON.parse(host.readText(HERE + '../art/onebit.json'));
-    for (const name of Object.keys(pack.sheets)) {
-      try { cells[name] = readCells(host.readBytes(HERE + `../art/${name}.cells`)); }
-      catch (e) { say(`art: no ${name}; it falls back to flat colour`); }
-    }
+    cells = loadSheets(host, pack, HERE + '../art/');
+    const missing = Object.keys(pack.sheets).filter((n) => !cells[n]);
+    if (missing.length) say(`art: no ${missing.join(', ')}; flat colour for those`);
   } catch (e) { say(`art: no pack (${e.message}); flat colour`); pack = null; }
   const fonts = {};
   ['label', 'status', 'body', 'title'].forEach((name, id) => {

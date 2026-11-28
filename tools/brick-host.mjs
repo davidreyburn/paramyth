@@ -13,9 +13,11 @@
 // To run brick/main.js itself: `node --import ./tools/brick-register.mjs brick/main.js`
 // (tools/brick-host-module.mjs is the instance it gets; BRICK_PAD scripts it).
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { encodePNG } from './png.mjs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync, mkdtempSync, copyFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { encodePNG, cellsOf } from './png.mjs';
 
 const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 const UI_FIRST = 192, BANDS = 6, LQ = 4, B_NONE = 4, B_DIM = 5;
@@ -50,6 +52,7 @@ export function createHost({ pad = () => 0, now = () => performance.now(), log =
     readText: (p) => readFileSync(map(p), 'utf8'),
     readBytes: (p) => { const b = readFileSync(map(p)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); },
     dataDir: () => data,
+    loadCells: (p, light, dark, tile) => (existsSync(map(p)) ? cellsOf(readFileSync(map(p)), light, dark, tile) : null),
     readFile: (p) => (existsSync(p) ? readFileSync(p, 'utf8') : null),
     writeFile: (p, s) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, s); return true; },
     removeFile: (p) => { try { unlinkSync(p); } catch {} return true; },
@@ -127,4 +130,18 @@ export function createHost({ pad = () => 0, now = () => performance.now(), log =
     },
   };
   return host;
+}
+
+// An art/ folder as brick/build/stage.mjs ships it: the manifest and each of
+// the pack's sheets, unmodified, as <name>.png. Sheets absent here are left out.
+export function stageArt(dir = mkdtempSync(join(tmpdir(), 'paramyth-art-'))) {
+  const packFile = fileURLToPath(new URL('../assets/packs/onebit.json', import.meta.url));
+  const pack = JSON.parse(readFileSync(packFile, 'utf8'));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'onebit.json'), JSON.stringify(pack));
+  for (const [name, rel] of Object.entries(pack.sheets)) {
+    const src = join(dirname(packFile), decodeURIComponent(rel));
+    if (existsSync(src)) copyFileSync(src, join(dir, `${name}.png`));
+  }
+  return dir + '/';
 }

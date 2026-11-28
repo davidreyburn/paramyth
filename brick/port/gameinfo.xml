@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<gameList>
+  <game>
+    <path>./Paramyth.sh</path>
+    <name>Paramyth</name>
+    <desc>Salvage in the Barrowlands: go down, take what you can carry, and learn whose it was.</desc>
+    <image>./paramyth/screenshot.png</image>
+    <developer>davidreyburn</developer>
+    <genre>RPG</genre>
+  </game>
+</gameList>
