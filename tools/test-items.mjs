@@ -378,9 +378,18 @@ const delve = (site = 0, floor = 0, room = null) => {
             if (c.kind !== kind) continue;
             const g = RT(SEED, site, f, room).grid;
             const tx = c.tile % C, ty = (c.tile / C) | 0;
-            for (let d = 2; d <= 5; d++)
-              if (tx - d > 0 && g[ty*C + tx - d] === TT.FLOOR && g[ty*C + tx - d + 1] === TT.FLOOR)
-                return { site, f, room, c, tx, ty, from: tx - d };
+            // The run-up must be clear: floor, and no other object on it or on
+            // the rows either side (a foot can overlap a neighbouring row).
+            // Screen-sized rooms are crowded enough that this matters.
+            const others = CO(SEED, site, f, room).filter((o) => o !== c).map((o) => o.tile);
+            const clear = (x) => g[ty*C + x] === TT.FLOOR &&
+              ![-C, 0, C].some((dy) => others.includes(ty*C + x + dy));
+            for (let d = 2; d <= 5; d++) {
+              if (tx - d <= 0) break;
+              let ok = true;
+              for (let x = tx - d; x < tx; x++) if (!clear(x)) { ok = false; break; }
+              if (ok) return { site, f, room, c, tx, ty, from: tx - d };
+            }
           }
     return null;
   };

@@ -24,11 +24,17 @@ const SEED = 0x1594;
 const ref = (kind, n = 0) => ({ kind, key: `0:0:0:${n}` });
 
 // Drop into a room that actually holds a dog, so nothing below is hypothetical.
+// The roomiest den, not the first: a dog needs ground to circle on, and a
+// screen-sized room can be too cluttered for the machine to show itself.
 function denRoom() {
-  for (let f = 0; f < 4; f++)
-    for (const room of floorPlan(SEED, 0, f).cells)
-      if (foesOf(SEED, 0, f, room).length) return { floor: f, room };
-  return null;
+  let best = null, most = -1;
+  for (let f = 0; f < floorCount(SEED, 0); f++)
+    for (const room of floorPlan(SEED, 0, f).cells) {
+      if (!foesOf(SEED, 0, f, room).length) continue;
+      const open = roomTiles(SEED, 0, f, room).grid.filter((g) => g === T.FLOOR).length;
+      if (open > most) { most = open; best = { floor: f, room }; }
+    }
+  return best;
 }
 function delve(floor, room) {
   const s = createState(SEED);
@@ -122,7 +128,7 @@ function delve(floor, room) {
 // --- placement --------------------------------------------------------------
 {
   let inWall = 0, inCamp = 0, rooms = 0, withFoes = 0, total = 0;
-  for (let site = 0; site < 24; site++) {
+  for (let site = 0; site < 200; site++) {
     inCamp += foesOf(SEED, site, -1, 0).length;
     for (let f = 0; f < floorCount(SEED, site); f++)
       for (const room of floorPlan(SEED, site, f).cells) {
@@ -274,8 +280,8 @@ function delve(floor, room) {
 // --- a dog is a cargo problem -----------------------------------------------
 // Since the machine this is not a footrace, so raw speed says nothing. What
 // decides it is BREAKING CONTACT: after a bite, can you get clear of lunge
-// range before the crouch ends? Measured on the camp's open ground — thirty
-// clear tiles with a wall above, so the dog circles below and has the room to
+// range before the crouch ends? Measured on the camp's open ground — the top
+// row, clear to the east edge, with a wall above, so the dog circles below and has the room to
 // do everything it knows. SPEED, LOAD and FOE are imported, not copied.
 {
   const { CAMP } = await import('../core/gen.js');
@@ -296,6 +302,7 @@ function delve(floor, room) {
       step(s, setVerb(0, VERB.RIGHT, true), SYSTEMS);
       if (s.hp < hp) bites.push(i);
       if (s.floor !== CAMP) break;                     // ran out of camp: the fixture is wrong, not the dog
+      if (s.x >= ((COLS - 2) * TILE) * UNITS) break;   // the end of the row: a screen-wide camp is 15 clear tiles
     }
     const gap = Math.max(Math.abs(s.x - f.x), Math.abs(s.y - f.y));
     return { t: tier(carriedBulk(s)), bites, gap: gap / UNITS, floor: s.floor };
@@ -402,7 +409,7 @@ function delve(floor, room) {
       // Set it and walk clear along whatever is open, so the blast alone is measured.
       step(g, setVerb(0, VERB.TOOL, true), SYSTEMS); step(g, 0, SYSTEMS);
       const gridG = gridOfRoom(g);
-      const away = [[VERB.LEFT, -1, 0], [VERB.RIGHT, 1, 0], [VERB.UP, 0, -1], [VERB.DOWN, 0, 1]].find(([, dx, dy]) => { const t = r0.tile + dy * 32 + dx * 2; return t >= 0 && t < gridG.length && !solidTile(gridG[t]) && !solidTile(gridG[r0.tile + dy * 32 + dx]); });
+      const away = [[VERB.LEFT, -1, 0], [VERB.RIGHT, 1, 0], [VERB.UP, 0, -1], [VERB.DOWN, 0, 1]].find(([, dx, dy]) => { const t = r0.tile + dy * COLS + dx * 2; return t >= 0 && t < gridG.length && !solidTile(gridG[t]) && !solidTile(gridG[r0.tile + dy * COLS + dx]); });
       for (let i = 0; i < blastOf('bcap').fuse + 4; i++) step(g, away ? setVerb(0, away[0], true) : 0, SYSTEMS);
       ok('and it does: the bones are gone from the room', !thingsIn(g, 0, r0.floor, r0.room).some((t) => t.kind === 'remains'));
       ok('with everything in them', g.remains[0].gone === true && g.remains[0].items.length === 0);
@@ -460,19 +467,38 @@ let runFrom;
   // A straight run of clear floor from the player, in whichever cardinal
   // direction has one. A foe planted by guesswork ended up inside a wall and
   // "could not walk through the player" because it could not walk at all.
+  // If the spawn has no such run (a screen-sized room often does not), the
+  // player is moved to the nearest floor tile that does, centred on it.
   runFrom = (s, tiles) => {
     const { grid } = roomTiles(s.seed, s.site, s.floor, s.room);
     const bodies = solidBodies(s);
-    const px = Math.floor(s.x / (TILE*UNITS)), py = Math.floor(s.y / (TILE*UNITS));
-    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-      let clear = true;
-      for (let k = 1; k <= tiles && clear; k++) {
-        const x = px + dx*k, y = py + dy*k;
-        if (x < 1 || y < 1 || x >= C-1 || y >= R-1 || grid[y*C + x] !== TT.FLOOR) clear = false;
-        else if (blocked(grid, bodies, s.x + dx*k*TILE*UNITS, s.y + dy*k*TILE*UNITS)) clear = false;
+    const T1 = TILE*UNITS;
+    const tryFrom = (sx, sy) => {
+      const px = Math.floor(sx / T1), py = Math.floor(sy / T1);
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        let clear = true;
+        for (let k = 1; k <= tiles && clear; k++) {
+          const x = px + dx*k, y = py + dy*k;
+          if (x < 1 || y < 1 || x >= C-1 || y >= R-1 || grid[y*C + x] !== TT.FLOOR) clear = false;
+          else if (blocked(grid, bodies, sx + dx*k*T1, sy + dy*k*T1)) clear = false;
+        }
+        if (clear) return { x: sx + dx*tiles*T1, y: sy + dy*tiles*T1, dx, dy,
+                            verb: dx > 0 ? VERB.RIGHT : dx < 0 ? VERB.LEFT : dy > 0 ? VERB.DOWN : VERB.UP };
       }
-      if (clear) return { x: s.x + dx*tiles*TILE*UNITS, y: s.y + dy*tiles*TILE*UNITS, dx, dy,
-                          verb: dx > 0 ? VERB.RIGHT : dx < 0 ? VERB.LEFT : dy > 0 ? VERB.DOWN : VERB.UP };
+      return null;
+    };
+    const here = tryFrom(s.x, s.y);
+    if (here) return here;
+    const px = Math.floor(s.x / T1), py = Math.floor(s.y / T1);
+    const spots = [];
+    for (let y = 1; y < R-1; y++) for (let x = 1; x < C-1; x++)
+      if (grid[y*C + x] === TT.FLOOR) spots.push([Math.abs(x - px) + Math.abs(y - py), x, y]);
+    spots.sort((a, b) => a[0] - b[0] || a[2] - b[2] || a[1] - b[1]);
+    for (const [, x, y] of spots) {
+      const cx = x*T1 + T1/2, cy = y*T1 + T1/2;
+      if (blocked(grid, bodies, cx, cy)) continue;
+      const run = tryFrom(cx, cy);
+      if (run) { s.x = cx; s.y = cy; return run; }
     }
     return null;
   };
@@ -578,7 +604,7 @@ let runFrom;
   // not, because where the stair puts you is a promise.
   {
     let checked = 0, inside = 0, offFloor = 0, drift = 0;
-    for (let site = 0; site < 24; site++)
+    for (let site = 0; site < 200; site++)
       for (let fl = 0; fl < floorCount(SEED, site); fl++)
         for (const room of floorPlan(SEED, site, fl).cells) {
           const roster = foesOf(SEED, site, fl, room);
@@ -913,7 +939,7 @@ let runFrom;
     // Find a straight one-wide passage: three floor tiles in a row with solid
     // tiles on both sides of each. Anywhere in the world will do.
     let spot = null;
-    outer: for (let site = 0; site < 24; site++)
+    outer: for (let site = 0; site < 200; site++)
       for (let fl = 0; fl < countOf(SEED, site); fl++)
         for (const room of planOf(SEED, site, fl).cells) {
           const { grid } = tilesOf(SEED, site, fl, room);
@@ -925,7 +951,7 @@ let runFrom;
             if (col) { spot = { site, floor: fl, room, x, y, dx: 0, dy: 1 }; break outer; }
           }
         }
-    ok('the world has a one-wide passage to test in', !!spot, spot ? `site ${spot.site} floor ${spot.floor} room ${spot.room}` : 'none in 24 sites');
+    ok('the world has a one-wide passage to test in', !!spot, spot ? `site ${spot.site} floor ${spot.floor} room ${spot.room}` : 'none in 200 sites');
     if (spot) {
       const s = createState(SEED);
       s.site = spot.site; s.floor = spot.floor; s.room = spot.room; s.hp = 1000;
@@ -1058,7 +1084,7 @@ let runFrom;
   // Where it stands: the deep strata, never the shallows.
   {
     let shallow = 0, deep = 0;
-    for (let site = 0; site < 24; site++)
+    for (let site = 0; site < 200; site++)
       for (let fl = 0; fl < floorCount(SEED, site); fl++)
         for (const room of floorPlan(SEED, site, fl).cells)
           for (const f of foesOf(SEED, site, fl, room)) if (f.kind === 'sentinel') { if (absDepth(fl) < 3) shallow++; else deep++; }

@@ -145,7 +145,9 @@ function carve(g, archetype, seed, site, floor, room) {
     case 'crypt-hall':
       for (let row = 0; row < 2; row++) {
         const y = row === 0 ? 5 : ROWS - 7;
-        for (let x = 4; x < COLS - 5; x += 5)
+        // A screen-wide room fits only two pairs a row, so the row's start
+        // shifts too; with a fixed start there were sixteen crypt halls.
+        for (let x = 3 + hrange(0, 2, ...k, row, 0xc0); x < COLS - 4; x += 5)
           if (hchance(5, 6, ...k, x, y)) { set(x, y, T.SARC); set(x+1, y, T.SARC); }
       }
       break;
@@ -198,27 +200,30 @@ function carve(g, archetype, seed, site, floor, room) {
 
 // The room's main walkable component, seeded from its most central floor tile.
 function mainSpace(g) {
-  const cx = COLS >> 1, cy = ROWS >> 1;
-  let start = -1, bd = Infinity;
-  for (let i = 0; i < g.length; i++) {
-    if (solidTile(g[i])) continue;
-    const d = Math.abs((i % COLS) - cx) + Math.abs(((i / COLS) | 0) - cy);
-    if (d < bd) { bd = d; start = i; }
+  // The LARGEST open region, not the one nearest the centre: a feature can
+  // wall a one-tile pocket at the centre, and the stairs then went into it,
+  // sealed (found when rooms shrank to the Brick's screen; latent before).
+  const label = new Int32Array(g.length).fill(-1);
+  let best = -1, bestSize = 0, n = 0;
+  for (let s = 0; s < g.length; s++) {
+    if (label[s] >= 0 || solidTile(g[s])) continue;
+    let size = 0; label[s] = n;
+    const st = [s];
+    while (st.length) {
+      const i = st.pop(), x = i % COLS, y = (i / COLS) | 0; size++;
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
+        const j = ny * COLS + nx;
+        if (label[j] >= 0 || solidTile(g[j])) continue;
+        label[j] = n; st.push(j);
+      }
+    }
+    if (size > bestSize) { bestSize = size; best = n; }
+    n++;
   }
   const seen = new Uint8Array(g.length);
-  if (start < 0) return seen;
-  seen[start] = 1;
-  const st = [start];
-  while (st.length) {
-    const i = st.pop(), x = i % COLS, y = (i / COLS) | 0;
-    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-      const nx = x + dx, ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue;
-      const j = ny * COLS + nx;
-      if (seen[j] || solidTile(g[j])) continue;
-      seen[j] = 1; st.push(j);
-    }
-  }
+  for (let i = 0; i < g.length; i++) if (label[i] === best) seen[i] = 1;
   return seen;
 }
 
@@ -297,18 +302,23 @@ export function roomTiles(seed, site, floor, room) {
 
   // Stairs go on a real floor tile, never stamped over whatever was carved
   // there. Deterministic scan from a hashed start, so the spot is stable.
+  // A screen-sized room can be too cramped for the preferred spot (two tiles
+  // in from the wall, four from the other stair), so the scan relaxes once
+  // rather than leave a shaft without its stair.
   const placeStair = (salt, avoid) => {
     const n = COLS * ROWS, start = h(seed, site, floor, room, salt) % n;
-    for (let k = 0; k < n; k++) {
-      const i = (start + k) % n;
-      const x = i % COLS, y = (i / COLS) | 0;
-      if (x < 2 || y < 2 || x >= COLS - 2 || y >= ROWS - 2) continue;
-      if (g[i] !== T.FLOOR || !reach[i]) continue;
-      if (avoid >= 0) {
-        const ax = avoid % COLS, ay = (avoid / COLS) | 0;
-        if (Math.abs(x - ax) + Math.abs(y - ay) < 4) continue;
+    for (const [edge, apart] of [[2, 4], [1, 2]]) {
+      for (let k = 0; k < n; k++) {
+        const i = (start + k) % n;
+        const x = i % COLS, y = (i / COLS) | 0;
+        if (x < edge || y < edge || x >= COLS - edge || y >= ROWS - edge) continue;
+        if (g[i] !== T.FLOOR || !reach[i]) continue;
+        if (avoid >= 0) {
+          const ax = avoid % COLS, ay = (avoid / COLS) | 0;
+          if (Math.abs(x - ax) + Math.abs(y - ay) < apart) continue;
+        }
+        return i;
       }
-      return i;
     }
     return -1;
   };

@@ -32,7 +32,10 @@ function rubbleSpot() {
   for (let site = 0; site < 8; site++)
     for (let fl = 0; fl < floorCount(SEED, site); fl++)
       for (const room of floorPlan(SEED, site, fl).cells) {
-        const { grid, reach } = roomTiles(SEED, site, fl, room);
+        const { grid: tiles, reach } = roomTiles(SEED, site, fl, room);
+        // Objects stand on floor tiles; for this fixture a tile with one on it is not floor.
+        const grid = Uint8Array.from(tiles);
+        for (const c of contentsOf(SEED, site, fl, room)) if (grid[c.tile] === T.FLOOR) grid[c.tile] = T.WALL;
         for (let t = 0; t < grid.length; t++) {
           if (grid[t] !== T.RUBBLE) continue;
           const x = t % COLS, y = (t / COLS) | 0;
@@ -40,8 +43,18 @@ function rubbleSpot() {
             const nx = x + dx, ny = y + dy;
             if (nx < 1 || ny < 1 || nx >= COLS - 1 || ny >= ROWS - 1) continue;
             const n = ny * COLS + nx;
-            const b = (ny + dy) * COLS + (nx + dx);                       // the tile behind you: somewhere to step clear
-            if (grid[n] === T.FLOOR && reach[n] && grid[b] === T.FLOOR && reach[b]) return { site, floor: fl, room, rubble: t, stand: n, facing };
+            // Behind you: three tiles of floor, somewhere to step clear of the
+            // blast. One was enough only while rooms were wide enough that the
+            // first spot found happened to have more.
+            const behind = [1, 2, 3].map((k) => [nx + dx * k, ny + dy * k]);
+            const clear = behind.every(([bx, by]) => bx > 0 && by > 0 && bx < COLS - 1 && by < ROWS - 1 &&
+              grid[by * COLS + bx] === T.FLOOR && reach[by * COLS + bx]);
+            // And beyond the rubble, room for the blast to shove a foe into.
+            // The hurt fixture puts its foe just EAST of you, so east is what must be open.
+            const passable = (xx, yy) => xx > 0 && yy > 0 && xx < COLS - 1 && yy < ROWS - 1 &&
+              (grid[yy * COLS + xx] === T.FLOOR || grid[yy * COLS + xx] === T.RUBBLE);
+            const open = passable(nx + 1, ny) && passable(nx + 2, ny);
+            if (grid[n] === T.FLOOR && reach[n] && clear && open) return { site, floor: fl, room, rubble: t, stand: n, facing };
           }
         }
       }
